@@ -33,12 +33,12 @@ that an end-of-life operating system receives upstream security updates.
 
 ## Quick start
 
-This example installs the Linux amd64 bundle. Select the matching asset for your
-host from [Releases](https://github.com/elide-dev/toolchain/releases). Pin a version
-in production; `2026.11.5` is an example, not a moving “latest” alias.
+This example installs the Linux amd64 bundle for
+[`2026.11.8`](https://github.com/elide-dev/toolchain/releases/tag/v2026.11.8).
+Select the matching asset for your host and pin the version in production.
 
 ```sh
-version=2026.11.5
+version=2026.11.8
 asset="elide-toolchain-$version-linux-amd64.tar.xz"
 base="https://github.com/elide-dev/toolchain/releases/download/v$version"
 curl --fail --location --remote-name "$base/$asset"
@@ -67,9 +67,9 @@ compiler is replaced.
 ### GitHub Actions
 
 ```yaml
-- uses: elide-dev/toolchain/action@9087560dc52456a9ea1daf3708416295a9f3acc4 # replace with a reviewed full commit SHA
+- uses: elide-dev/toolchain/action@5034210862a519564a1c3a61d5c7f8d6b3338c5f # v2026.11.8
   with:
-    version: '2026.11.5'
+    version: '2026.11.8'
     target: x86_64-unknown-linux-gnu
 ```
 
@@ -81,7 +81,7 @@ and the bundle version separately. See [all inputs and outputs](action/action.ym
 
 ```toml
 [tools]
-"github:elide-dev/toolchain" = "2026.11.5"
+"github:elide-dev/toolchain" = "2026.11.8"
 ```
 
 mise provides `PATH`; select a target with:
@@ -103,8 +103,12 @@ eval "$(elide-toolchain env --target x86_64-unknown-linux-gnu)"
 
 Use the bundle's target-prefixed Clang drivers to select its sysroot and libc++.
 Do not add `-lstdc++`. Linux libraries contain native code and LLVM bitcode;
-macOS libraries require the bundled LLVM linker. Match Rust's LLVM version to
-these link requirements; see the reference and the bundled `rustversion` pin.
+macOS libraries require the bundled LLVM linker.
+
+For Rust cross-language LTO with `2026.11.8` (LLVM 23.1.4), use its bundled Rust
+toolchain, `nightly-2026-10-09`. For a bundle built with LLVM 23.1.6, pin
+`beta-2026-11-28` (Rust 1.101.0-beta.4) in your downstream project. Use the
+[Rust linker flags](docs/reference.md#rust) with either pin.
 
 ## Help and development
 

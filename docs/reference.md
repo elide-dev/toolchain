@@ -85,8 +85,6 @@ eval "$(elide-toolchain env --target x86_64-unknown-linux-gnu)"
 
 **pkg-config.** `PKG_CONFIG_LIBDIR=<sysroot>/usr/lib/pkgconfig` and `PKG_CONFIG_SYSROOT_DIR=<sysroot>` (set by `env --target`); every component installs its `.pc` file there.
 
-**Rust.** The bundle ships the official Rust toolchain named by `rustversion` (`nightly-2026-10-09`, LLVM 23.1.3, paired with this bundle’s LLVM 23.1.4) under `rust/`: `rustc`, `cargo` and `rustdoc` for the host, and std for every bundle triple, unmodified. Run `rust/bin/cargo` with `RUSTC=<bundle>/rust/bin/rustc`; neither needs rustup. Other components (clippy, rustfmt, `rust-src`, more targets) are not included: install the same pin with `rustup toolchain install "$(cat /path/to/elide-toolchain/rustversion)"` when you need them. `manifest.json` records the toolchain under `rust`. rustc links through a C compiler driver and its default is the host's `cc`, so always name the bundle's: link through the bundle for cross-language LTO: `CARGO_TARGET_<TRIPLE>_LINKER=<triple>-clang` (printed by `env --target`) with `-Clink-arg=-fuse-ld=lld`; on Linux also pass `-Clink-arg=-Wl,--fat-lto-objects`, since rustc never passes `-flto` to clang (see Link rules). `elide-toolchain flags --target <triple> lto` prints this set as `ELIDE_RUSTFLAGS`. rustc's LLVM major must be <= the bundle's. The gnu std always passes `-lgcc_s`; the gnu sysroot's `usr/lib/libgcc_s.so` is a linker script (`INPUT(-lunwind)`) that resolves it to the static libunwind, so outputs never need `libgcc_s.so.1`. For musl, add `-C target-feature=+crt-static`.
-
 **GraalVM native-image.** Linux bundles ship `<cpu>-linux-musl-gcc` / `-g++` (and `cc`, `c++`, `ar`, `ranlib`, `nm`, `strip`) as shims over clang and the llvm tools, so `native-image --libc=musl` works with `bin/` on `PATH`. The shims never add `-static`. For LTO into the shipped archives, give the final link `-flto=thin`: `-H:NativeLinkerOption=-flto=thin` (glibc: also `--native-compiler-path=<bundle>/bin/<triple>-clang`). Native Image's own object is machine code, so the LTO covers libc, libc++ and the components.
 
 **Sanitizers.** See [Sanitizers](#sanitizers).
@@ -100,6 +98,32 @@ eval "$(elide-toolchain env --target x86_64-unknown-linux-gnu)"
 **SQLite for Elide.** `libsqlite3elide.a` is SQLite (`SQLITE_VERSION` in `versions.env`, aligned with the sqlite-jdbc jar Elide ships) with the [sqlite-jni](https://github.com/elide-tools/sqlite-jni) shim (`sqlite_*` entry points that Elide's Rust JNI layer forwards to) compiled into the amalgamation, built with `SQLITE_GVM_STATIC` and sqlite-jdbc's compile options (`MAX_ATTACHED=25`, `MAX_VARIABLE_NUMBER=250000`, `API_ARMOR`, FTS3/FTS5, RTREE, STAT4, geopoly, column metadata, update/delete limit; math functions off). It replaces sqlite-jni's release tarballs: `lib/libsqlite3elide.a` and `include/{sqlite3.h,sqlite3ext.h,sqlite3jni.h}` sit in each sysroot's `usr/`, with `sqlite3elide.pc`. `sqlite3jni.h` includes `<jni.h>`, which comes from the consumer's JDK.
 
 C++ implies libc++ on every target; there is no libstdc++ in the bundle, so drop any `-lstdc++`. Linux gnu bundles also ship shared `libc++.so.1`, `libc++abi.so.1` and `libunwind.so.1` in `lib/<triple>/shared/` (glibc 2.17 floor, `$ORIGIN` runpath) for programs that load the C++ runtime at run time, such as GraalVM's Sulong. The cfg never selects them: C++ links stay static unless you pass `-L<bundle>/lib/<triple>/shared` and ship or `-rpath` the libraries yourself.
+
+### Rust
+
+For downstream projects using an Elide bundle built with LLVM 23.1.6, pin
+`beta-2026-11-28`. This [Rust 1.101.0-beta.4 snapshot](https://static.rust-lang.org/dist/2026-11-28/channel-rust-beta.toml)
+uses [LLVM 23.1.6](https://github.com/rust-lang/llvm-project/blob/08ec928a5bd1866f4008c8ad216166ca685fd380/cmake/Modules/LLVMVersion.cmake).
+Set the dated channel in your project's `rust-toolchain.toml`.
+
+```toml
+[toolchain]
+channel = "beta-2026-11-28"
+```
+
+The bundle ships the official Rust toolchain named by its `rustversion` file under
+`rust/`. It includes `rustc`, `cargo` and `rustdoc` for the host, and std for every
+bundle triple. Run `rust/bin/cargo` with `RUSTC=<bundle>/rust/bin/rustc`. To add
+components to that toolchain through rustup, install the pin recorded in the
+bundle with `rustup toolchain install "$(cat /path/to/elide-toolchain/rustversion)"`.
+`manifest.json` also records the bundled toolchain under `rust`.
+
+For cross-language LTO, set Cargo's target linker to the bundle's
+`<triple>-clang` and use LLD.
+`elide-toolchain flags --target <triple> lto` prints `ELIDE_RUSTFLAGS` with the
+linker and LTO flags, including `-Clink-arg=-Wl,--fat-lto-objects` on Linux.
+For musl, add `-C target-feature=+crt-static`. The gnu std passes `-lgcc_s`,
+which the bundle's gnu sysroot resolves to static libunwind.
 
 ## Profile-guided layout, deduplication and memory hints
 
