@@ -219,6 +219,7 @@ elide-toolchain/
     clang/<major>/lib/darwin/libclang_rt.*     # macOS
     <triple>/libc++.a libc++abi.a libunwind.a  # Linux
     <triple>/shared/libc++.so* libc++abi.so* libunwind.so*  # Linux gnu, for runtime loading only
+    libLLVM-C.so.<major>.<minor>, libLLVM-C.so  # Linux: LLVM's C API as a shared library (seam/llvm-c)
   rust/                                   # official Rust toolchain of `rustversion`
     bin/ rustc cargo rustdoc ...
     lib/rustlib/<rust-triple>/lib/        # std for every bundle triple
@@ -236,6 +237,8 @@ elide-toolchain/
     cmake/<triple>.cmake, cmake/<triple>-<san>.cmake
     sanitizers/<triple>-<san>.cfg         # sanitizer runtime layer
 ```
+
+Each release also carries `llvm-c-ffm-<version>.jar` and `llvm-c-ffm-<version>-sources.jar` (+ `.sha256`), a Java FFM binding of `lib/libLLVM-C.so`; see `seam/llvm-c/README.md`.
 
 A sanitizer add-on adds `lib/<triple>/<san>/` (instrumented libc++), `sysroot/<triple>+<san>/`, `include/<triple>/asan/` (asan) and `share/elide-toolchain/sanitizers/{<triple>-<san>.addon.cfg,<san>.addon.json}`.
 

@@ -4,6 +4,8 @@
 # Stage 40: the shipped LLVM, built by stage-1 clang (via the gnu cfg) against our glibc 2.17
 # sysroot, with static libc++/libunwind/compiler-rt and no shared libLLVM/libclang, so the
 # tools run on any glibc >= GLIBC_FLOOR host. lld gets zlib + zstd from stage 36.
+# It then links lib/libLLVM-C.so.<major>.<minor> (+ libLLVM-C.so): LLVM's C API from these static
+# archives (seam/llvm-c), for in-process consumers such as the Native Image bitcode backend.
 
 stage_applies() { [ "$HOST_OS" = linux ]; }
 
@@ -45,4 +47,6 @@ stage_main() {
   cmake --build "$b" -j "$JOBS"
   cmake --install "$b"
   install_frontends "$BUNDLE_DIR"
+  # With the zlib/zstd archives LLVM itself linked, not `llvm-config --system-libs` (build paths).
+  bash "$ROOT_DIR/seam/llvm-c/build-libLLVM-C.sh" "$BUNDLE_DIR" "$BUNDLE_DIR/lib" "$deps/lib"
 }

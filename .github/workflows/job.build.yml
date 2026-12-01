@@ -166,6 +166,14 @@ jobs:
           # Drop intermediate build trees once no later stage reads them (see build.sh).
           PRUNE_BUILD_TREES: "yes"
         run: ./build.sh --clean
+      - name: "Build: LLVM C API Java binding"
+        # llvm-c-ffm-<version>{,-sources}.jar for lib/libLLVM-C.so, from seam/llvm-c with the pinned
+        # Myna image and JDK (versions.env). Pure Java and the same for every 64-bit Linux bundle, so
+        # it is built once, here, and ships beside the linux-amd64 archives.
+        if: matrix.os == 'linux' && matrix.arch == 'amd64'
+        env:
+          TOOLCHAIN_VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/llvm-c-ffm.sh "$TOOLCHAIN_VERSION" dist
       - name: "Report: Disk (after build)"
         if: always()
         run: |
