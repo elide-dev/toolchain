@@ -1,0 +1,117 @@
+# upstream: https://github.com/llvm/llvm-project/pull/239218 (b9f43848ea, merged 2026-11-24, after llvmorg-23.1.4)
+#   [LVI][CVP] Consider pointer provenance when pointer equality is assumed
+# local: backports only the canReplacePointersInUseIfEqual check in CVP's simplifyCommonValuePhi
+#   (the rest of #239218 depends on later LVI changes), with upstream's provenance test case and
+#   a statepoint regression test. Without it, CVP replaces phi(%relocated, null) with %relocated
+#   on a path through a statepoint that does not relocate it, which LLVM's safepoint verifier
+#   rejects and llc's statepoint lowering then miscompiles (a stale spill slot is read back).
+diff --git a/llvm/lib/Transforms/Scalar/CorrelatedValuePropagation.cpp b/llvm/lib/Transforms/Scalar/CorrelatedValuePropagation.cpp
+index ff0b70b..e74fd06 100644
+--- a/llvm/lib/Transforms/Scalar/CorrelatedValuePropagation.cpp
++++ b/llvm/lib/Transforms/Scalar/CorrelatedValuePropagation.cpp
+@@ -18,6 +18,7 @@
+ #include "llvm/Analysis/GlobalsModRef.h"
+ #include "llvm/Analysis/InstructionSimplify.h"
+ #include "llvm/Analysis/LazyValueInfo.h"
++#include "llvm/Analysis/Loads.h"
+ #include "llvm/Analysis/ValueTracking.h"
+ #include "llvm/IR/Attributes.h"
+ #include "llvm/IR/BasicBlock.h"
+@@ -184,11 +185,18 @@ static bool simplifyCommonValuePhi(PHINode *P, LazyValueInfo *LVI,
+   // We have a phi with exactly 1 variable incoming value and 1 or more constant
+   // incoming values. See if all constant incoming values can be mapped back to
+   // the same incoming variable value.
++  const DataLayout &DL = P->getDataLayout();
+   for (auto &IncomingConstant : IncomingConstants) {
+     Constant *C = IncomingConstant.first;
+-    BasicBlock *IncomingBB = P->getIncomingBlock(IncomingConstant.second);
++    unsigned Idx = IncomingConstant.second;
++    BasicBlock *IncomingBB = P->getIncomingBlock(Idx);
+     if (C != LVI->getConstantOnEdge(CommonValue, IncomingBB, ToBB, P))
+       return false;
++
++    // The constant incoming pointer may not be freely substituted with
++    // CommonValue if their provenance differs.
++    if (!canReplacePointersInUseIfEqual(P->getOperandUse(Idx), CommonValue, DL))
++      return false;
+   }
+ 
+   // LVI only guarantees that the value matches a certain constant if the value
+diff --git a/llvm/test/Transforms/CorrelatedValuePropagation/phi-common-val.ll b/llvm/test/Transforms/CorrelatedValuePropagation/phi-common-val.ll
+index 7e712947e37ad9..0639a7b9606d9a 100644
+--- a/llvm/test/Transforms/CorrelatedValuePropagation/phi-common-val.ll
++++ b/llvm/test/Transforms/CorrelatedValuePropagation/phi-common-val.ll
+@@ -216,3 +216,31 @@ join2:
+   %phi = phi i8 [ 0, %join1 ], [ %y, %else2 ]
+   ret i8 %phi
+ }
++
++@g = global i32 0
++
++; Replacing the PN w/ the incoming non-constant (%p) is fine here, as we are merely
++; comparing addresses (icmp doesn't inspect the provenance of pointer %phi).
++define i1 @common_value_phi_global_valid_replacement(ptr %p, ptr %q) {
++; CHECK-LABEL: @common_value_phi_global_valid_replacement(
++; CHECK-NEXT:  entry:
++; CHECK-NEXT:    [[C:%.*]] = icmp eq ptr [[P:%.*]], @g
++; CHECK-NEXT:    br i1 [[C]], label [[JOIN:%.*]], label [[ELSE:%.*]]
++; CHECK:       else:
++; CHECK-NEXT:    br label [[JOIN]]
++; CHECK:       join:
++; CHECK-NEXT:    [[RV:%.*]] = icmp eq ptr [[P]], [[Q:%.*]]
++; CHECK-NEXT:    ret i1 [[RV]]
++;
++entry:
++  %c = icmp eq ptr %p, @g
++  br i1 %c, label %join, label %else
++
++else:
++  br label %join
++
++join:
++  %phi = phi ptr [ @g, %entry ], [ %p, %else ]
++  %rv = icmp eq ptr %phi, %q
++  ret i1 %rv
++}
+diff --git a/llvm/test/Transforms/CorrelatedValuePropagation/phi-common-val-statepoint.ll b/llvm/test/Transforms/CorrelatedValuePropagation/phi-common-val-statepoint.ll
+new file mode 100644
+index 0000000..ae6958e
+--- /dev/null
++++ b/llvm/test/Transforms/CorrelatedValuePropagation/phi-common-val-statepoint.ll
+@@ -0,0 +1,36 @@
++; RUN: opt < %s -passes=correlated-propagation -S | FileCheck %s
++; RUN: opt < %s -passes=correlated-propagation,'verify<safepoint-ir>' -disable-output
++
++; %a1 is null on the edge from %then, so %m equals %a1 there, but replacing the
++; phi with %a1 would add a use of %a1 after statepoint %sp2, which does not
++; relocate it: the use of an unrelocated value that the statepoint relocation
++; sequence exists to prevent (and llc's statepoint lowering assumes away).
++
++declare void @foo()
++declare token @llvm.experimental.gc.statepoint.p0(i64, i32, ptr, i32, i32, ...)
++declare ptr addrspace(1) @llvm.experimental.gc.relocate.p1(token, i32, i32)
++
++define ptr addrspace(1) @common_value_phi_statepoint(ptr addrspace(1) %a, ptr %p) gc "statepoint-example" {
++; CHECK-LABEL: @common_value_phi_statepoint(
++; CHECK:       merge:
++; CHECK-NEXT:    [[M:%.*]] = phi ptr addrspace(1) [ [[A1:%.*]], [[ENTRY:%.*]] ], [ null, [[THEN:%.*]] ]
++; CHECK-NEXT:    {{.*}} = call token {{.*}} @llvm.experimental.gc.statepoint.p0({{.*}}) [ "gc-live"(ptr addrspace(1) [[M]]) ]
++entry:
++  %sp1 = call token (i64, i32, ptr, i32, i32, ...) @llvm.experimental.gc.statepoint.p0(i64 1, i32 0, ptr elementtype(void ()) @foo, i32 0, i32 0, i32 0, i32 0) [ "gc-live"(ptr addrspace(1) %a) ]
++  %a1 = call ptr addrspace(1) @llvm.experimental.gc.relocate.p1(token %sp1, i32 0, i32 0)
++  %isnull = icmp eq ptr addrspace(1) %a1, null
++  br i1 %isnull, label %then, label %merge
++
++then:
++  %b = load ptr addrspace(1), ptr %p
++  %sp2 = call token (i64, i32, ptr, i32, i32, ...) @llvm.experimental.gc.statepoint.p0(i64 2, i32 0, ptr elementtype(void ()) @foo, i32 0, i32 0, i32 0, i32 0) [ "gc-live"(ptr addrspace(1) %b) ]
++  %b2 = call ptr addrspace(1) @llvm.experimental.gc.relocate.p1(token %sp2, i32 0, i32 0)
++  store ptr addrspace(1) %b2, ptr %p
++  br label %merge
++
++merge:
++  %m = phi ptr addrspace(1) [ %a1, %entry ], [ null, %then ]
++  %sp3 = call token (i64, i32, ptr, i32, i32, ...) @llvm.experimental.gc.statepoint.p0(i64 3, i32 0, ptr elementtype(void ()) @foo, i32 0, i32 0, i32 0, i32 0) [ "gc-live"(ptr addrspace(1) %m) ]
++  %m3 = call ptr addrspace(1) @llvm.experimental.gc.relocate.p1(token %sp3, i32 0, i32 0)
++  ret ptr addrspace(1) %m3
++}
