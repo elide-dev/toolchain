@@ -630,6 +630,42 @@ check_relocatable() {
   rm -rf "$VERIFY_DIR/reloc test"
 }
 
+# check_llvm_c ROOT — lib/libLLVM-C.so (seam/llvm-c, Linux): versioned SONAME and dev symlink,
+# nothing left unresolved but libc's, every function llvm_c.seam binds exported, and a program
+# built against it creates, optimizes and emits a module for the host.
+check_llvm_c() {
+  local root="$1" so lib t tmp out bad=""
+  so="libLLVM-C.so.${LLVM_VERSION%.*}"
+  lib="$root/lib/$so"
+  t="$(bundle_triple_for_libc gnu)"
+  if [ ! -f "$lib" ] || [ "$(readlink "$root/lib/libLLVM-C.so")" != "$so" ]; then
+    fail "libLLVM-C" "missing lib/$so or its lib/libLLVM-C.so symlink"; return
+  fi
+  tmp="$(mktemp -d)"
+  "$root/bin/llvm-readelf" -d "$lib" > "$tmp/dyn"
+  grep -qF "Library soname: [$so]" "$tmp/dyn" || bad="${bad}SONAME is not $so; "
+  "$root/bin/llvm-nm" -D --undefined-only "$lib" > "$tmp/undef"
+  # Only libc's versioned symbols and weak hooks (crt registration, ZSTD_trace_*) may stay undefined.
+  if awk '$1 == "U" && $2 !~ /@/' "$tmp/undef" | grep -q .; then
+    bad="${bad}unresolved: $(awk '$1 == "U" && $2 !~ /@/ { print $2 }' "$tmp/undef" | head -5 | xargs); "
+  fi
+  "$root/bin/llvm-nm" -D --defined-only "$lib" | awk '{ print $3 }' | LC_ALL=C sort -u > "$tmp/have"
+  sed -n 's/^import [^ ]* symbol=\([^ ]*\).*/\1/p' "$ROOT_DIR/seam/llvm-c/llvm_c.seam" | LC_ALL=C sort -u > "$tmp/want"
+  if [ -n "$(LC_ALL=C comm -23 "$tmp/want" "$tmp/have")" ]; then
+    bad="${bad}not exported: $(LC_ALL=C comm -23 "$tmp/want" "$tmp/have" | head -5 | xargs); "
+  fi
+  if ! "$root/bin/$t-clang" -Werror -I"$root/include" "$ROOT_DIR/tests/fixtures/llvm-c.c" -o "$tmp/probe" \
+      -L"$root/lib" -lLLVM-C 2>"$tmp/err"; then
+    bad="${bad}fixture: $(head -3 "$tmp/err" | xargs); "
+  else
+    # LD_BIND_NOW: a symbol left unresolved fails at load, as with dlopen(RTLD_NOW), not at first call.
+    out="$(LD_BIND_NOW=1 LD_LIBRARY_PATH="$root/lib" "$tmp/probe" 2>&1 || true)"
+    [ "$out" = "libLLVM-C ok" ] || bad="${bad}fixture: $(head -3 <<< "$out" | xargs); "
+  fi
+  rm -rf "$tmp"
+  if [ -z "$bad" ]; then pass "libLLVM-C"; else fail "libLLVM-C" "$bad"; fi
+}
+
 # The Xcode 27 TAPI parser regression can be checked on either host OS without an SDK.
 check_xcode27_tapi() {
   local root="$1" tmp
@@ -681,7 +717,7 @@ run_all_checks() {
       darwin) check_macos_minos "$root" "$t" ;;
     esac
   done
-  if [ "$HOST_OS" = linux ]; then check_containers "$root"; else check_darwin_dylibs "$root"; fi
+  if [ "$HOST_OS" = linux ]; then check_llvm_c "$root"; check_containers "$root"; else check_darwin_dylibs "$root"; fi
   run_feature_checks "$root"
   check_relocatable "$root"
   run_sanitizer_addon_checks "$root"

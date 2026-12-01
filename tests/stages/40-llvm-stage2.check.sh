@@ -23,6 +23,11 @@ for f in "$b/clang" "$b/clangd" "$b/ld.lld" "$b/llvm-bolt"; do
   assert_not_contains "$libs" "libgcc_s" "$f has no libgcc_s"
   assert_not_contains "$libs" "libLLVM" "$f does not need libLLVM.so"
 done
+llvm_c="$BUNDLE_DIR/lib/libLLVM-C.so.${LLVM_VERSION%.*}"
+assert_file "$llvm_c"
+assert_eq "$(readlink "$BUNDLE_DIR/lib/libLLVM-C.so")" "$(basename "$llvm_c")" "libLLVM-C.so symlink"
+assert_eq "$(glibc_floor_violations "$llvm_c")" "" "libLLVM-C within glibc floor"
+assert_not_contains "$(needed_libs "$llvm_c")" "libstdc++" "libLLVM-C has no libstdc++"
 tmp="$(mktemp -d)"
 t="$(bundle_triple_for_libc gnu)"
 assert_ok "$b/$t-clang" -g -Wl,--compress-debug-sections=zstd "$ROOT_DIR/tests/fixtures/hello.c" -o "$tmp/z"
