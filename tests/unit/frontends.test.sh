@@ -25,7 +25,7 @@ assert_contains "$dcfg" "--target=arm64-apple-macos$MACOS_MIN"
 assert_contains "$dcfg" "-mmacosx-version-min=$MACOS_MIN"
 assert_contains "$dcfg" "-isystem <CFGDIR>/../sysroot/arm64-apple-darwin/usr/include"
 assert_contains "$(render_toolchain_cmake x86_64-unknown-linux-musl)" "set(CMAKE_SYSROOT \"\${_ET_ROOT}/sysroot/x86_64-unknown-linux-musl\")"
-assert_contains "$(render_toolchain_cmake arm64-apple-darwin)" "set(CMAKE_OSX_DEPLOYMENT_TARGET \"12.0\""
+assert_contains "$(render_toolchain_cmake arm64-apple-darwin)" "set(CMAKE_OSX_DEPLOYMENT_TARGET \"11.0\""
 
 # install into a prefix whose path contains a space, with fake tools that echo their argv
 P="$T/pre fix"; mkdir -p "$P/bin"

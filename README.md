@@ -24,7 +24,7 @@ C++, Rust cross-language LTO, and GraalVM Native Image builds.
 | --- | --- | --- |
 | Linux amd64 | `x86_64-unknown-linux-gnu`, `x86_64-unknown-linux-musl` | x86-64-v3 (AVX2), glibc 2.17+ host |
 | Linux arm64 | `aarch64-unknown-linux-gnu`, `aarch64-unknown-linux-musl` | ARMv8.2-A + crypto, CRC, dotprod; glibc 2.17+ host |
-| macOS arm64 | `arm64-apple-darwin` | macOS 12+, Xcode Command Line Tools |
+| macOS arm64 | `arm64-apple-darwin` | macOS 11+, Xcode Command Line Tools |
 
 Each bundle targets its own OS and architecture. Choose **gnu** for normal Linux
 applications and **musl** for fully static Linux executables. macOS amd64 and
