@@ -14,7 +14,7 @@ fixtures for compiler, linker, ABI, allocator, sysroot, and sanitizer changes. A
 or dry run is not a native build. Never claim a build, badge, or security property
 that was not verified. Do not launch multiple builds in one checkout.
 
-Preserve the glibc 2.17 and macOS 12 deployment floors, host ISA requirements,
+Preserve the glibc 2.17 and macOS 11 deployment floors, host ISA requirements,
 relocatable paths, libc++ linkage, and Linux fat ThinLTO archives. Keep Rust bitcode
 compatible with the pinned LLVM reader. Sanitizer workloads need both clean cases
 and expected-failure canaries. Do not link the normal mimalloc override into a
