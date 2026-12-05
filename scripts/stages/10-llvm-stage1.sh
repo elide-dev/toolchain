@@ -3,7 +3,8 @@
 # shellcheck shell=bash
 # Stage 10. Linux: the stage-1 (bootstrap) clang/lld, not shipped: by default the pinned official
 # LLVM $LLVM_VERSION release (STAGE1_SOURCE=prebuilt), else built with the host compiler
-# (STAGE1_SOURCE=build). Either way it has no runtimes; stage 30 builds those from our patched tree.
+# (STAGE1_SOURCE=build). Either way it has no runtimes; stage 30 builds those from our patched tree,
+# including the WASM_TARGETS builtins, so stage 1 needs the WebAssembly backend (LLVM_TARGETS).
 # macOS: the shipped LLVM (single stage), deployment target MACOS_MIN, with compiler-rt
 # builtins + profile (mainline clang always links its own libclang_rt.osx.a).
 
@@ -15,7 +16,7 @@ llvm_common_args() {
     -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -g" -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -g" \
-    -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
+    -DLLVM_TARGETS_TO_BUILD="$LLVM_TARGETS" \
     -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF \
     -DLLVM_INCLUDE_DOCS=OFF -DCLANG_INCLUDE_TESTS=OFF -DCLANG_TOOL_C_INDEX_TEST_BUILD=OFF \
     -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBPFM=OFF \
@@ -97,7 +98,8 @@ prune_prebuilt_runtimes() {
     || die "prebuilt LLVM has no lib/clang/$LLVM_MAJOR/include (version mismatch?)"
 }
 
-# check_stage1_tools — every tool later stages use exists and clang is LLVM_VERSION.
+# check_stage1_tools — every tool later stages use exists, clang is LLVM_VERSION and has the
+# WebAssembly backend stage 30 needs for the WASM_TARGETS builtins.
 check_stage1_tools() {
   local f v
   for f in $STAGE1_TOOLS; do
@@ -107,6 +109,10 @@ check_stage1_tools() {
   case "$v" in
     *"clang version $LLVM_VERSION"*) ;;
     *) die "stage-1 clang is not $LLVM_VERSION: ${v%%$'\n'*}" ;;
+  esac
+  case "$("$STAGE1_DIR/bin/clang" -print-targets 2>&1)" in
+    *" wasm32 "*) ;;
+    *) die "stage-1 clang lacks the WebAssembly backend" ;;
   esac
   v="$("$STAGE1_DIR/bin/ld.lld" --version 2>&1)" || die "stage-1 ld.lld does not run on this host: $v"
 }

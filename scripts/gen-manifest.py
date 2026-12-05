@@ -122,7 +122,7 @@ def shim_backend(triple):
 
 
 def features(env, host_os, triples):
-    """Propeller, DeduBB, MemProf, libelidealloc-shim (spec 2026-10-05-memprof-dedubb) and fat LTO."""
+    """Propeller, DeduBB, MemProf, libelidealloc-shim (spec 2026-10-05-memprof-dedubb), fat LTO and wasm."""
     f = {
         "memprof": {
             "runtimeTargets": [t for t in triples if t == "x86_64-unknown-linux-gnu"],
@@ -143,6 +143,12 @@ def features(env, host_os, triples):
         # archives join LTO. Links that are LTO without -flto (rustc) need linkFlag themselves.
         f["fatLto"] = {"targets": linux, "driverDefault": True, "linkFlag": "-Wl,--fat-lto-objects",
                        "optOut": "-fno-fat-lto-objects"}
+    wasm = env.get("WASM_TARGETS", "").split()
+    if wasm:
+        # compiler-rt builtins only: consumers supply the WASI sysroot (--sysroot) at use time.
+        major = env["LLVM_VERSION"].split(".")[0]
+        f["wasm"] = {"targets": wasm, "linker": "bin/wasm-ld", "sysroot": "external",
+                     "builtins": {t: f"lib/clang/{major}/lib/{t}/libclang_rt.builtins.a" for t in wasm}}
     if host_os == "linux" and yes("BUILD_PROPELLER"):
         f["propeller"] = {
             "tool": "bin/generate_propeller_profiles",

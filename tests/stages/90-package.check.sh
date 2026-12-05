@@ -20,6 +20,10 @@ for f in share/elide-toolchain/licenses/toolchain/LICENSE share/elide-toolchain/
   assert_contains "$listing" "$TOOLCHAIN_NAME/$f"
 done
 assert_eq "$(tar -xJOf "$a" "$TOOLCHAIN_NAME/rustversion")" "$(cat "$ROOT_DIR/rustversion")" "packaged Rust toolchain pin matches"
+assert_contains "$listing" "$TOOLCHAIN_NAME/bin/wasm-ld"
+for t in $WASM_TARGETS; do
+  assert_contains "$listing" "$TOOLCHAIN_NAME/lib/clang/$LLVM_MAJOR/lib/$t/libclang_rt.builtins.a"
+done
 for t in $ALL_TARGETS; do
   assert_contains "$listing" "$TOOLCHAIN_NAME/bin/$t.cfg"
   assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/cmake/$t.cmake"
