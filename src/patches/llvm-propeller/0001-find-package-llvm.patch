@@ -60,7 +60,7 @@ index 11db842..9bf7311 100644
 -  message(FATAL_ERROR "Build step for llvm failed: ${result}")
 +find_package(LLVM REQUIRED CONFIG)
 +message(STATUS "Propeller: using LLVM ${LLVM_PACKAGE_VERSION} from ${LLVM_DIR}")
-+set(LLVM_TARGETS_TO_BUILD X86 AArch64)
++# LLVM_TARGETS_TO_BUILD comes from LLVMConfig: InitializeAll* needs every backend linked.
 +include_directories(SYSTEM ${LLVM_INCLUDE_DIRS})
 +if (DEFINED LLVM_MAIN_SRC_DIR)
 +  foreach (tgt ${LLVM_TARGETS_TO_BUILD})
