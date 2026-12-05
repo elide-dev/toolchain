@@ -8,7 +8,12 @@ source "$ROOT_DIR/scripts/lib/env.sh"
 # shellcheck source=tests/lib/assert.sh
 source "$ROOT_DIR/tests/lib/assert.sh"
 
-[ "$HOST_OS" = linux ] || { echo "skip: linux only"; exit 0; }
+for t in $WASM_TARGETS; do
+  rt="$BUNDLE_DIR/lib/clang/$LLVM_MAJOR/lib/$t/libclang_rt.builtins.a"
+  assert_file "$rt"
+  assert_eq "$(find "$BUNDLE_DIR/lib/clang/$LLVM_MAJOR/lib/$t" -type f | wc -l | tr -d ' ')" "1" "only builtins for $t"
+done
+[ "$HOST_OS" = linux ] || { finish; exit; }
 tmp="$(mktemp -d)"
 for t in $ALL_TARGETS; do
   for prefix in "$STAGE1_DIR" "$BUNDLE_DIR"; do

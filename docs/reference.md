@@ -12,7 +12,7 @@ Releases are `elide-toolchain-<version>-<os>-<arch>.tar.xz`, each with a `.sha25
 | `linux-arm64` | `aarch64-unknown-linux-musl`, `aarch64-unknown-linux-gnu` |
 | `darwin-arm64` | `arm64-apple-darwin` |
 
-Each bundle targets its own OS and architecture (no cross-OS or cross-arch targeting).
+Each bundle targets its own OS and architecture (no cross-OS or cross-arch targeting). The one exception is WebAssembly: every bundle compiles C for `wasm32-wasip1` and links with `wasm-ld` when you supply a WASI sysroot (see [WebAssembly](#webassembly)).
 
 Floors:
 
@@ -98,6 +98,16 @@ eval "$(elide-toolchain env --target x86_64-unknown-linux-gnu)"
 **SQLite for Elide.** `libsqlite3elide.a` is SQLite (`SQLITE_VERSION` in `versions.env`, aligned with the sqlite-jdbc jar Elide ships) with the [sqlite-jni](https://github.com/elide-tools/sqlite-jni) shim (`sqlite_*` entry points that Elide's Rust JNI layer forwards to) compiled into the amalgamation, built with `SQLITE_GVM_STATIC` and sqlite-jdbc's compile options (`MAX_ATTACHED=25`, `MAX_VARIABLE_NUMBER=250000`, `API_ARMOR`, FTS3/FTS5, RTREE, STAT4, geopoly, column metadata, update/delete limit; math functions off). It replaces sqlite-jni's release tarballs: `lib/libsqlite3elide.a` and `include/{sqlite3.h,sqlite3ext.h,sqlite3jni.h}` sit in each sysroot's `usr/`, with `sqlite3elide.pc`. `sqlite3jni.h` includes `<jni.h>`, which comes from the consumer's JDK.
 
 C++ implies libc++ on every target; there is no libstdc++ in the bundle, so drop any `-lstdc++`. Linux gnu bundles also ship shared `libc++.so.1`, `libc++abi.so.1` and `libunwind.so.1` in `lib/<triple>/shared/` (glibc 2.17 floor, `$ORIGIN` runpath) for programs that load the C++ runtime at run time, such as GraalVM's Sulong. The cfg never selects them: C++ links stay static unless you pass `-L<bundle>/lib/<triple>/shared` and ship or `-rpath` the libraries yourself.
+
+### WebAssembly
+
+Every bundle's clang has the WebAssembly backend, and `lib/clang/<major>/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a` holds compiler-rt's builtins for `wasm32-wasip1`. There is no cfg, front-end or sysroot for this target: the bundle ships no wasi-libc or WASI libc++. Pass a WASI sysroot, such as wasi-sdk's `wasi-sysroot-<version>.tar.gz`, yourself:
+
+```sh
+clang --target=wasm32-wasip1 --sysroot=/path/to/wasi-sysroot hello.c -o hello.wasm
+```
+
+clang links with the bundle's `wasm-ld` and the shipped builtins. The builtins are freestanding (built without a sysroot, as wasi-sdk builds them) and are native wasm code, not bitcode.
 
 ### Rust
 
@@ -204,7 +214,7 @@ elide-toolchain doctor --sanitizers   # clean program + known bug through every 
 ```
 elide-toolchain/
   bin/
-    clang clang++ clang-cpp clangd ld.lld lld llvm-ar llvm-nm llvm-ranlib llvm-objcopy llvm-strip ...
+    clang clang++ clang-cpp clangd ld.lld lld wasm-ld llvm-ar llvm-nm llvm-ranlib llvm-objcopy llvm-strip ...
     llvm-bolt perf2bolt merge-fdata llvm-profgen llvm-profdata llvm-dwarfdump llvm-dwp   (Linux)
     generate_propeller_profiles           # Propeller layout profiles + DeduBB directives (Linux)
     elide-toolchain                       # helper CLI (POSIX sh)
@@ -217,6 +227,7 @@ elide-toolchain/
     clang/<major>/include/                # resource dir
     clang/<major>/lib/<triple>/libclang_rt.*   # Linux: builtins, crtbegin/crtend, profile, sanitizers, libFuzzer; memprof (x86_64 gnu)
     clang/<major>/lib/darwin/libclang_rt.*     # macOS
+    clang/<major>/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a   # every bundle
     <triple>/libc++.a libc++abi.a libunwind.a  # Linux
     <triple>/shared/libc++.so* libc++abi.so* libunwind.so*  # Linux gnu, for runtime loading only
     libLLVM-C.so.<major>.<minor>, libLLVM-C.so  # Linux: LLVM's C API as a shared library (seam/llvm-c)
@@ -242,7 +253,7 @@ Each release also carries `llvm-c-ffm-<version>.jar` and `llvm-c-ffm-<version>-s
 
 A sanitizer add-on adds `lib/<triple>/<san>/` (instrumented libc++), `sysroot/<triple>+<san>/`, `include/<triple>/asan/` (asan) and `share/elide-toolchain/sanitizers/{<triple>-<san>.addon.cfg,<san>.addon.json}`.
 
-`manifest.json` records the version, revision, host floors (`glibcFloor`, `march`), per-target libc and march/mtune, component versions, `llvmMajor`, the cflags profile, and `features` (Propeller tool and pin, DeduBB, MemProf runtime targets and backports, shim ABI and per-triple backend, and `fatLto`: the Linux targets whose driver passes `--fat-lto-objects` on `-flto` links, plus the explicit link flag and opt-out).
+`manifest.json` records the version, revision, host floors (`glibcFloor`, `march`), per-target libc and march/mtune, component versions, `llvmMajor`, the cflags profile, and `features` (Propeller tool and pin, DeduBB, MemProf runtime targets and backports, shim ABI and per-triple backend, and `fatLto`: the Linux targets whose driver passes `--fat-lto-objects` on `-flto` links, plus the explicit link flag and opt-out; `wasm`: the WebAssembly triples, their builtins archives and `wasm-ld`, with `sysroot` set to `external`).
 
 ## Migrating from musl-toolchain
 

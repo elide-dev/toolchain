@@ -27,8 +27,10 @@ C++, Rust cross-language LTO, and GraalVM Native Image builds.
 | macOS arm64 | `arm64-apple-darwin` | macOS 11+, Xcode Command Line Tools |
 
 Each bundle targets its own OS and architecture. Choose **gnu** for normal Linux
-applications and **musl** for fully static Linux executables. macOS amd64 and
-cross-OS compilation are not supported. The compatibility floor is not a promise
+applications and **musl** for fully static Linux executables. Every bundle can also
+compile C for `wasm32-wasip1` with a WASI sysroot you supply
+([WebAssembly](docs/reference.md#webassembly)). macOS amd64 and other cross-OS
+compilation are not supported. The compatibility floor is not a promise
 that an end-of-life operating system receives upstream security updates.
 
 ## Quick start

@@ -666,6 +666,41 @@ check_llvm_c() {
   if [ -z "$bad" ]; then pass "libLLVM-C"; else fail "libLLVM-C" "$bad"; fi
 }
 
+# check_wasm ROOT — per WASM_TARGETS triple: clang has the WebAssembly backend and resolves the
+# shipped builtins for the short spelling (wasm32-wasip1), and a freestanding probe that calls
+# __udivti3 compiles and links through bin/wasm-ld against an empty stand-in for the WASI sysroot
+# consumers supply. The link is not optimized: clang would run a wasm-opt found on PATH.
+check_wasm() {
+  local root="$1" t short name rt tmp got
+  for t in $WASM_TARGETS; do
+    short="${t/-unknown-/-}" name="wasm $t"
+    rt="$root/lib/clang/$LLVM_MAJOR/lib/$t/libclang_rt.builtins.a"
+    if [ ! -f "$rt" ]; then fail "$name" "missing lib/clang/$LLVM_MAJOR/lib/$t/libclang_rt.builtins.a"; continue; fi
+    if [ ! -e "$root/bin/wasm-ld" ]; then fail "$name" "missing bin/wasm-ld"; continue; fi
+    case "$("$root/bin/clang" -print-targets 2>&1)" in
+      *" ${t%%-*} "*) ;;
+      *) fail "$name" "clang lacks the WebAssembly backend"; continue ;;
+    esac
+    got="$("$root/bin/clang" --target="$short" -print-libgcc-file-name 2>&1)"
+    if [ ! "$got" -ef "$rt" ]; then fail "$name" "clang resolves the builtins to $got"; continue; fi
+    tmp="$(mktemp -d)"
+    mkdir -p "$tmp/sysroot/lib/$short"
+    printf '!<arch>\n' > "$tmp/sysroot/lib/$short/libc.a"
+    if ! "$root/bin/clang" --target="$short" -O2 -c "$ROOT_DIR/tests/fixtures/wasm-builtins.c" \
+        -o "$tmp/probe.o" 2>"$tmp/err"; then
+      fail "$name" "compile: $(head -3 "$tmp/err" | tr '\n' ' ')"
+    elif ! "$root/bin/llvm-nm" -u "$tmp/probe.o" 2>/dev/null | grep -q '__udivti3'; then
+      fail "$name" "probe does not call __udivti3"
+    elif ! "$root/bin/clang" --target="$short" --sysroot="$tmp/sysroot" -nostartfiles -Wl,--no-entry \
+        "$tmp/probe.o" -o "$tmp/probe.wasm" 2>"$tmp/err"; then
+      fail "$name" "link: $(head -3 "$tmp/err" | tr '\n' ' ')"
+    else
+      pass "$name"
+    fi
+    rm -rf "$tmp"
+  done
+}
+
 # The Xcode 27 TAPI parser regression can be checked on either host OS without an SDK.
 check_xcode27_tapi() {
   local root="$1" tmp
@@ -717,6 +752,7 @@ run_all_checks() {
       darwin) check_macos_minos "$root" "$t" ;;
     esac
   done
+  check_wasm "$root"
   if [ "$HOST_OS" = linux ]; then check_llvm_c "$root"; check_containers "$root"; else check_darwin_dylibs "$root"; fi
   run_feature_checks "$root"
   check_relocatable "$root"

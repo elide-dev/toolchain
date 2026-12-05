@@ -6,18 +6,24 @@
 # builtins exist). Installed into both the stage-1 prefix (so stage-1 clang finds them in its
 # own resource dir in later stages) and the bundle. --no-default-config keeps a rerun bare too:
 # clang >= 16 auto-loads bin/<target>.cfg, and this stage installs those cfgs into stage 1.
-
-stage_applies() { [ "$HOST_OS" = linux ]; }
+# On both OSes it also builds the compiler-rt builtins for each WASM_TARGETS triple into the bundle
+# (Linux with stage-1 clang, macOS with the bundle clang from stage 10).
 
 stage_main() {
   local t
-  [ -x "$STAGE1_DIR/bin/clang" ] || die "stage-1 clang missing; run 10-llvm-stage1"
   apply_patches llvm "$ROOT_DIR/llvm"
+  if [ "$HOST_OS" = darwin ]; then
+    [ -x "$BUNDLE_DIR/bin/clang" ] || die "bundle clang missing; run 10-llvm-stage1"
+    for t in $WASM_TARGETS; do build_wasm_builtins "$t" "$BUNDLE_DIR/bin"; done
+    return 0
+  fi
+  [ -x "$STAGE1_DIR/bin/clang" ] || die "stage-1 clang missing; run 10-llvm-stage1"
   for t in $ALL_TARGETS; do
     build_builtins "$t"
     build_cxx_runtimes "$t"
     if [ "$(triple_libc "$t")" = gnu ]; then build_shared_cxx_runtimes "$t"; fi
   done
+  for t in $WASM_TARGETS; do build_wasm_builtins "$t" "$STAGE1_DIR/bin"; done
   install_frontends "$STAGE1_DIR"
 }
 
@@ -65,6 +71,46 @@ build_builtins() {
     ln -sfn "../../../../lib/clang/$LLVM_MAJOR/lib/$t/libclang_rt.builtins.a" \
       "$(sysroot_of "$t")/usr/lib/libclang_rt.builtins.a"
   fi
+}
+
+# build_wasm_builtins TRIPLE BINDIR — compiler-rt builtins only (no crt, profile or sanitizers) for
+# a WebAssembly triple, built by BINDIR's clang and installed into the bundle. Freestanding, as
+# wasi-sdk builds them (COMPILER_RT_BAREMETAL_BUILD, no -fPIC, an empty sysroot): no WASI sysroot
+# exists here. clang looks for lib/clang/<major>/lib/<triple>/libclang_rt.builtins.a, the
+# per-target runtime dir (ToolChain::getRuntimePath), with --target=wasm32-wasip1 normalized to
+# wasm32-unknown-wasip1. CMAKE_SYSTEM_NAME=Generic keeps a macOS host from selecting APPLE paths
+# (LLVM's HandleLLVMOptions rejects CMake's WASI platform, which wasi-sdk's standalone build uses).
+build_wasm_builtins() {
+  local t="$1" s="$2" b="$BUILD_DIR/runtimes/$1/builtins" f launcher=()
+  f="$BUNDLE_DIR/lib/clang/$LLVM_MAJOR/lib/$t/libclang_rt.builtins.a"
+  mapfile -t launcher < <(cmake_launcher_args)
+  fresh_dir "$b"
+  mkdir -p "$b/empty-sysroot"
+  cmake -S "$ROOT_DIR/llvm/runtimes" -B "$b" -G Ninja "${launcher[@]}" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -g" -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -g" \
+    -DCMAKE_ASM_FLAGS_RELEASE="-O3 -DNDEBUG -g" \
+    -DCMAKE_SYSTEM_NAME=Generic \
+    -DCMAKE_C_COMPILER="$s/clang" -DCMAKE_CXX_COMPILER="$s/clang++" -DCMAKE_ASM_COMPILER="$s/clang" \
+    -DCMAKE_C_COMPILER_TARGET="$t" -DCMAKE_CXX_COMPILER_TARGET="$t" -DCMAKE_ASM_COMPILER_TARGET="$t" \
+    -DCMAKE_C_FLAGS=--no-default-config -DCMAKE_CXX_FLAGS=--no-default-config \
+    -DCMAKE_ASM_FLAGS=--no-default-config \
+    -DCMAKE_SYSROOT="$b/empty-sysroot" \
+    -DCMAKE_AR="$s/llvm-ar" -DCMAKE_RANLIB="$s/llvm-ranlib" -DCMAKE_NM="$s/llvm-nm" \
+    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+    -DCMAKE_INSTALL_PREFIX="$BUNDLE_DIR" \
+    -DLLVM_ENABLE_RUNTIMES=compiler-rt \
+    -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
+    -DCOMPILER_RT_INSTALL_PATH:STRING="lib/clang/$LLVM_MAJOR" \
+    -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
+    -DCOMPILER_RT_BAREMETAL_BUILD=ON -DCOMPILER_RT_HAS_FPIC_FLAG=OFF \
+    -DCOMPILER_RT_BUILD_BUILTINS=ON -DCOMPILER_RT_BUILD_CRT=OFF -DCOMPILER_RT_BUILD_PROFILE=OFF \
+    -DCOMPILER_RT_BUILD_SANITIZERS=OFF -DCOMPILER_RT_BUILD_XRAY=OFF -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
+    -DCOMPILER_RT_BUILD_MEMPROF=OFF -DCOMPILER_RT_BUILD_ORC=OFF -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF \
+    -DCOMPILER_RT_BUILD_GWP_ASAN=OFF -DCOMPILER_RT_INCLUDE_TESTS=OFF
+  cmake --build "$b" -j "$JOBS"
+  cmake --install "$b"
+  [ -f "$f" ] || die "compiler-rt did not install $f"
 }
 
 build_cxx_runtimes() {

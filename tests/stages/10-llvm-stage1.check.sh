@@ -13,11 +13,14 @@ if [ "$HOST_OS" = linux ]; then
     assert_file "$STAGE1_DIR/bin/$f"
   done
   assert_contains "$("$STAGE1_DIR/bin/clang" --version)" "clang version $LLVM_VERSION"
+  assert_contains "$("$STAGE1_DIR/bin/clang" -print-targets)" " wasm32 " "stage-1 clang has WebAssembly"
   assert_eq "$(readlink "$STAGE1_DIR/sysroot")" "$BUNDLE_DIR/sysroot"
 else
   t="$ALL_TARGETS"
   assert_contains "$("$BUNDLE_DIR/bin/clang" --version)" "clang version $LLVM_VERSION"
   assert_contains "$("$BUNDLE_DIR/bin/clangd" --version)" "clangd version $LLVM_VERSION"
+  assert_contains "$("$BUNDLE_DIR/bin/clang" -print-targets)" " wasm32 " "clang has WebAssembly"
+  assert_file "$BUNDLE_DIR/bin/wasm-ld"
   assert_file "$BUNDLE_DIR/lib/clang/$LLVM_MAJOR/lib/darwin/libclang_rt.osx.a"
   assert_file "$BUNDLE_DIR/lib/clang/$LLVM_MAJOR/lib/darwin/libclang_rt.profile_osx.a"
   assert_file "$BUNDLE_DIR/bin/ld64.lld"

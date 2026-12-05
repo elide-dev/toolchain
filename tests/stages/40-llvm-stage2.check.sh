@@ -16,6 +16,8 @@ done
 assert_fails test -e "$b/lldb"
 assert_contains "$("$b/clang" --version)" "clang version $LLVM_VERSION"
 assert_contains "$("$b/clangd" --version)" "clangd version $LLVM_VERSION"
+assert_contains "$("$b/clang" -print-targets)" " wasm32 " "clang has WebAssembly"
+assert_file "$b/wasm-ld"
 for f in "$b/clang" "$b/clangd" "$b/ld.lld" "$b/llvm-bolt"; do
   assert_eq "$(glibc_floor_violations "$(readlink -f "$f")")" "" "$f within glibc floor"
   libs="$(needed_libs "$(readlink -f "$f")")"
