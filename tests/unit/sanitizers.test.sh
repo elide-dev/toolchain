@@ -138,6 +138,27 @@ done
   rm -f "$sr/usr/lib/libelidealloc-shim.a" "$v/libelidealloc-shim.a"
   build_variant_elidealloc_shim $G tsan
   assert_fails test -e "$(variant_dir $G tsan)/usr/lib/libelidealloc-shim.a"
+  # cfi: no allocator shims, so the farm links the base libmimalloc.a / libelidealloc-shim.a.
+  echo base > "$sr/usr/lib/libelidealloc-shim.a"
+  vc="$(variant_dir $G cfi)/usr/lib"; mkdir -p "$vc"; echo cfi > "$vc/libz.a"
+  assemble_variant_sysroot $G cfi
+  farm="$BUNDLE_DIR/sysroot/$G+cfi"
+  assert_eq "$(cat "$farm/usr/lib/libz.a")" "cfi"
+  assert_fails test -L "$farm/usr/lib/libz.a"
+  for f in libmimalloc.a libelidealloc-shim.a; do
+    assert_eq "$(readlink "$farm/usr/lib/$f")" "../../../$G/usr/lib/$f" "cfi farm keeps the base $f"
+    assert_eq "$(cat "$farm/usr/lib/$f")" "base"
+  done
+  assert_eq "$(find -L "$farm/usr/lib" -type l | head -1)" "" "cfi farm has no dangling archive links"
+  s60="$(sed -n '/^stage_main()/,/^}/p' "$ROOT_DIR/scripts/stages/60-sanitizer-addons.sh")"
+  # shellcheck disable=SC2016 # literal source text
+  assert_contains "$s60" 'if variant_uses_alloc_shim "$s"; then
+        build_mimalloc_shim "$t" "$s"
+        build_variant_elidealloc_shim "$t" "$s"
+      fi' "stage 60 skips the allocator shims for cfi"
+  # shellcheck disable=SC2016 # literal source text
+  assert_contains "$(sed -n '/^build_variant_components()/,/^}/p' "$ROOT_DIR/scripts/stages/60-sanitizer-addons.sh")" \
+    'export CFI_COMPONENT="$c"' "each recipe sees its component name"
   [ "$FAILURES" -eq 0 ]
 ) || _fail "stage 60 farm/shim tests (see above)"
 
@@ -165,6 +186,47 @@ assert_contains "$(CFI_SRC_DIR="$T/src/cfi" CFI_COMPONENT=zlib SANITIZER_LAYER=c
   "-fsanitize-ignorelist=$T/src/cfi/zlib.ignorelist.txt"
 assert_not_contains "$(CFI_SRC_DIR="$T/src/cfi" CFI_COMPONENT=zstd SANITIZER_LAYER=cfi target_cflags $M)" "-fsanitize-ignorelist"
 assert_not_contains "$(CFI_SRC_DIR="$T/src/cfi" CFI_COMPONENT=zlib SANITIZER_LAYER=asan target_cflags $G)" "-fsanitize-ignorelist"
+
+# --- stage 60 variant libc++ and stage 31's cfi ignorelist --------------------------------------
+assert_ok variant_uses_alloc_shim asan
+assert_ok variant_uses_alloc_shim msan
+assert_fails variant_uses_alloc_shim cfi
+va="$(variant_cxx_args $G msan)"
+assert_contains "$va" "-DLLVM_USE_SANITIZER=MemoryWithOrigins"
+assert_contains "$va" "-DCMAKE_CXX_FLAGS=--no-default-config $(arch_flags $G)"
+assert_not_contains "$va" "-fsanitize=cfi"
+vc="$(variant_cxx_args $M cfi)"
+assert_not_contains "$vc" "LLVM_USE_SANITIZER" "LLVM_USE_SANITIZER has no CFI value"
+for v in CMAKE_C_FLAGS CMAKE_CXX_FLAGS; do
+  assert_contains "$vc" "-D$v=--no-default-config $(arch_flags $M) -fsanitize=cfi -flto=thin -fvisibility=hidden -fsanitize-cfi-icall-generalize-pointers -fno-fat-lto-objects"
+done
+for v in LIBUNWIND LIBCXXABI LIBCXX; do
+  assert_contains "$vc" "-D${v}_ADDITIONAL_COMPILE_FLAGS=-flto=thin;-fno-fat-lto-objects" "cfi $v is pure bitcode"
+done
+# the cfi overrides come after san_cxx_args' fat-LTO defaults in stage 60's cmake line
+# shellcheck disable=SC2016 # literal source text
+assert_contains "$(sed -n '/^build_variant_cxx()/,/^}/p' "$ROOT_DIR/scripts/stages/60-sanitizer-addons.sh")" \
+  '"${args[@]}" "${cxx[@]}" "${var[@]}"'
+assert_ok any_cfi_triple
+assert_eq "$(ALL_TARGETS="aarch64-unknown-linux-musl aarch64-unknown-linux-gnu"; any_cfi_triple && echo yes)" "" "no cfi on aarch64"
+mkdir -p "$T/fake-src/llvm/compiler-rt/lib/cfi"
+echo '[cfi-unrelated-cast]' > "$T/fake-src/llvm/compiler-rt/lib/cfi/cfi_ignorelist.txt"
+ROOT_DIR="$T/fake-src" install_cfi_ignorelist "$T/res"
+assert_eq "$(cat "$T/res/lib/clang/$LLVM_MAJOR/share/cfi_ignorelist.txt")" "[cfi-unrelated-cast]"
+# shellcheck disable=SC2016 # literal source text
+assert_contains "$(sed -n '/^stage_main()/,/^}/p' "$ROOT_DIR/scripts/stages/31-sanitizer-runtimes.sh")" \
+  'if any_cfi_triple; then install_cfi_ignorelist "$STAGE1_DIR"; install_cfi_ignorelist "$BUNDLE_DIR"; fi'
+# cfi_archive_typed: some member's IR has !type metadata (fake llvm-ar/llvm-dis over plain files)
+mkdir -p "$T/cb"
+# shellcheck disable=SC2016 # fake tools: their $ expand when they run
+printf '#!/bin/sh\n[ "$1" = x ] && printf "define void @f() !type !0\\n" > a.o && printf "define void @g()\\n" > b.o\n' > "$T/cb/llvm-ar"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncat "$1"\n' > "$T/cb/llvm-dis"
+chmod +x "$T/cb/llvm-ar" "$T/cb/llvm-dis"
+assert_ok cfi_archive_typed "$T/cb" /x.a
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" = x ] && printf "define void @g()\\n" > b.o\n' > "$T/cb/llvm-ar"
+assert_fails cfi_archive_typed "$T/cb" /x.a
 
 # --- front-ends ----------------------------------------------------------------------------------
 assert_eq "$(render_san_cfg $G msan | xargs)" "-fsanitize=memory -fsanitize-memory-track-origins -fno-omit-frame-pointer"

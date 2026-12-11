@@ -319,6 +319,58 @@ san_cxx_args() {
   libcxxabi_libc_args "$t"
 }
 
+# variant_cxx_args TRIPLE SAN — the options that make stage 60's libc++ build SAN's variant (after
+# san_runtimes_base_args and san_cxx_args; later -D options win). asan/tsan/msan: LLVM_USE_SANITIZER.
+# cfi has no LLVM_USE_SANITIZER value: its layer goes into the C and C++ flags, and the archives are
+# pure ThinLTO bitcode, so the runtimes' own -ffat-lto-objects is replaced too.
+variant_cxx_args() {
+  local t="$1" s="$2" base lib
+  base="--no-default-config $(arch_flags "$t")"
+  if ! san_is_cfi "$s"; then
+    printf '%s\n' "-DCMAKE_CXX_FLAGS=$base" "-DLLVM_USE_SANITIZER=$(san_cmake "$s")"
+    return
+  fi
+  base="$base $(render_san_cfg "$t" cfi | xargs) -fno-fat-lto-objects"
+  printf '%s\n' "-DCMAKE_C_FLAGS=$base" "-DCMAKE_CXX_FLAGS=$base"
+  for lib in LIBUNWIND LIBCXXABI LIBCXX; do printf -- '-D%s_ADDITIONAL_COMPILE_FLAGS=-flto=thin;-fno-fat-lto-objects\n' "$lib"; done
+}
+
+# variant_uses_alloc_shim SAN — status 0 when SAN's add-on gets the mimalloc forwarding shim and an
+# instrumented libelidealloc-shim. Not cfi: CFI does not replace the allocator, so its farm keeps
+# the base archives (spec 2026-12-11 §4.4).
+variant_uses_alloc_shim() { ! san_is_cfi "$1"; }
+
+# install_cfi_ignorelist PREFIX — clang refuses -fsanitize=cfi when the resource dir lacks
+# share/cfi_ignorelist.txt (SanitizerArgs.cpp, err_drv_missing_sanitizer_ignorelist). compiler-rt
+# installs it only when it builds its cross-DSO cfi runtime, which this toolchain does not ship.
+install_cfi_ignorelist() {
+  local d="$1/lib/clang/$LLVM_MAJOR/share"
+  mkdir -p "$d"
+  install -m 0644 "$ROOT_DIR/llvm/compiler-rt/lib/cfi/cfi_ignorelist.txt" "$d/cfi_ignorelist.txt"
+}
+
+# any_cfi_triple — status 0 when some bundle triple qualifies for the cfi front-end.
+any_cfi_triple() {
+  local t
+  for t in $ALL_TARGETS; do if cfi_triple "$t"; then return 0; fi; done
+  return 1
+}
+
+# cfi_archive_typed LLVM_BIN ARCHIVE — status 0 when some member of ARCHIVE is bitcode carrying
+# CFI type metadata (`!type !N`), the mark of a -fsanitize=cfi compile.
+cfi_archive_typed() {
+  local bin="$1" a="$2" tmp m rc=1
+  tmp="$(mktemp -d)"
+  if (cd "$tmp" || exit 1; "$bin/llvm-ar" x "$a") 2>/dev/null; then
+    for m in "$tmp"/*; do
+      [ -f "$m" ] || continue
+      if "$bin/llvm-dis" "$m" -o - 2>/dev/null | grep -q '!type !'; then rc=0; break; fi
+    done
+  fi
+  rm -rf "$tmp"
+  return "$rc"
+}
+
 # prune_sanitizer_runtimes PREFIX TRIPLE — keep only the runtimes the matrix ships (compiler-rt
 # also builds stats, ubsan_loop_detect, lsan on musl, …). Non-sanitizer runtimes are kept.
 prune_sanitizer_runtimes() {
