@@ -356,15 +356,27 @@ any_cfi_triple() {
   return 1
 }
 
+# bitcode_modules_text LLVM_BIN FILE DIR — the IR of every module in bitcode FILE, concatenated.
+# CFI with ThinLTO splits each object into two modules (-fsplit-lto-unit), which llvm-dis cannot
+# write to stdout; to a file it writes FILE.ll.0, FILE.ll.1, ... instead.
+bitcode_modules_text() {
+  local bin="$1" f="$2" d="$3" out
+  rm -f "$d/m.ll" "$d"/m.ll.*
+  "$bin/llvm-dis" "$f" -o "$d/m.ll" 2>/dev/null || return 1
+  for out in "$d/m.ll" "$d"/m.ll.*; do [ -f "$out" ] && cat "$out"; done
+  return 0
+}
+
 # cfi_archive_typed LLVM_BIN ARCHIVE — status 0 when some member of ARCHIVE is bitcode carrying
 # CFI type metadata (`!type !N`), the mark of a -fsanitize=cfi compile.
 cfi_archive_typed() {
   local bin="$1" a="$2" tmp m rc=1
   tmp="$(mktemp -d)"
-  if (cd "$tmp" || exit 1; "$bin/llvm-ar" x "$a") 2>/dev/null; then
-    for m in "$tmp"/*; do
+  mkdir -p "$tmp/x" "$tmp/d"
+  if (cd "$tmp/x" || exit 1; "$bin/llvm-ar" x "$a") 2>/dev/null; then
+    for m in "$tmp"/x/*; do
       [ -f "$m" ] || continue
-      if "$bin/llvm-dis" "$m" -o - 2>/dev/null | grep -q '!type !'; then rc=0; break; fi
+      if bitcode_modules_text "$bin" "$m" "$tmp/d" | grep -q '!type !'; then rc=0; break; fi
     done
   fi
   rm -rf "$tmp"

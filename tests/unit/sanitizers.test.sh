@@ -221,12 +221,66 @@ mkdir -p "$T/cb"
 # shellcheck disable=SC2016 # fake tools: their $ expand when they run
 printf '#!/bin/sh\n[ "$1" = x ] && printf "define void @f() !type !0\\n" > a.o && printf "define void @g()\\n" > b.o\n' > "$T/cb/llvm-ar"
 # shellcheck disable=SC2016
-printf '#!/bin/sh\ncat "$1"\n' > "$T/cb/llvm-dis"
+printf '#!/bin/sh\ncat "$1" > "$3"\n' > "$T/cb/llvm-dis"
 chmod +x "$T/cb/llvm-ar" "$T/cb/llvm-dis"
 assert_ok cfi_archive_typed "$T/cb" /x.a
 # shellcheck disable=SC2016
 printf '#!/bin/sh\n[ "$1" = x ] && printf "define void @g()\\n" > b.o\n' > "$T/cb/llvm-ar"
 assert_fails cfi_archive_typed "$T/cb" /x.a
+
+# --- cfi add-on verification (fake compilers whose outputs are shell scripts) --------------------
+for f in cfi-icall.c cfi-vcall.cpp; do assert_file "$ROOT_DIR/tests/fixtures/sanitizers/$f"; done
+assert_contains "$(cat "$ROOT_DIR/tests/fixtures/sanitizers/cfi-icall.c")" 'printf("reached\n")'
+assert_contains "$(cat "$ROOT_DIR/tests/fixtures/sanitizers/cfi-vcall.cpp")" 'std::printf("reached\n")'
+(
+  VERIFY_FAILURES=0
+  pass() { printf 'ok    %s\n' "$1"; }
+  fail() { printf 'FAIL  %s: %s\n' "$1" "$2"; VERIFY_FAILURES=$((VERIFY_FAILURES + 1)); }
+  # shellcheck source=scripts/verify/sanitizers.sh
+  source "$ROOT_DIR/scripts/verify/sanitizers.sh"
+  C="$T/cfi-root"; mkdir -p "$C/bin"
+  # fake DRIVER BODY: a compiler that writes an executable script with BODY to its -o file and
+  # records its arguments.
+  fake() {
+    # shellcheck disable=SC2016 # expands when the fake compiler runs
+    printf '#!/bin/sh\necho "$*" >> "%s/args.log"\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { printf "#!/bin/sh\\n%s\\n" > "$2"; chmod +x "$2"; }; shift; done\n' \
+      "$T" "$2" > "$C/bin/$1"
+    chmod +x "$C/bin/$1"
+  }
+  canaries() { # CFI_BODY PLAIN_BODY
+    for d in clang clang++; do fake "$M-cfi-$d" "$1"; fake "$M-$d" "$2"; done
+    check_cfi_canaries "$C" "$M"
+  }
+  trapped='kill -ILL \$\$'; ok='echo reached'
+  out="$(canaries "$trapped" "$ok")"
+  assert_contains "$out" "ok    cfi canary icall $M"
+  assert_contains "$out" "ok    cfi canary vcall $M"
+  assert_contains "$out" "ok    cfi negative control $M"
+  assert_contains "$(cat "$T/args.log")" "-O1 -static"
+  assert_contains "$(cat "$T/args.log")" "cfi-vcall.cpp"
+  # The check passes nothing that did not trap with SIGILL before printing "reached".
+  assert_contains "$(canaries "$ok" "$ok")" "FAIL  cfi canary icall $M: exit 0 (want 132, SIGILL), stdout [reached]"
+  assert_contains "$(canaries 'kill -SEGV \$\$' "$ok")" "FAIL  cfi canary vcall $M: exit 139"
+  assert_contains "$(canaries 'echo reached; kill -ILL \$\$' "$ok")" "FAIL  cfi canary icall $M"
+  # Review focus 4: a canary that only "passes" because the program crashes anyway fails the control.
+  out="$(canaries "$trapped" "$trapped")"
+  assert_contains "$out" "ok    cfi canary icall $M"
+  assert_contains "$out" "FAIL  cfi negative control $M: icall: exit 132"
+  assert_contains "$(canaries "$trapped" 'exit 0')" "FAIL  cfi negative control $M: icall: exit 0, stdout []"
+  # The cfi add-on skips the runtime-only and allocator checks.
+  body="$(sed -n '/^run_cfi_addon_checks()/,/^}/p' "$ROOT_DIR/scripts/verify/sanitizers.sh")"
+  for c in check_addon_layout check_sqlite_authorizer check_addon_clean check_addon_cmake check_addon_bitcode \
+      check_cf_markers check_cfi_canaries check_addon_env; do
+    assert_contains "$body" "$c" "cfi runs $c"
+  done
+  for c in check_sanitizer_trips check_addon_mimalloc check_addon_elidealloc check_rust_sanitizer; do
+    assert_not_contains "$body" "$c" "cfi skips $c"
+  done
+  # shellcheck disable=SC2016 # literal source text
+  assert_contains "$(sed -n '/^run_sanitizer_addon_checks()/,/^}/p' "$ROOT_DIR/scripts/verify/sanitizers.sh")" \
+    'if san_is_cfi "$s"; then run_cfi_addon_checks "$tree/$TOOLCHAIN_NAME" "$t"; continue; fi'
+  [ "$FAILURES" -eq 0 ]
+) || _fail "cfi add-on verification tests (see above)"
 
 # --- front-ends ----------------------------------------------------------------------------------
 assert_eq "$(render_san_cfg $G msan | xargs)" "-fsanitize=memory -fsanitize-memory-track-origins -fno-omit-frame-pointer"

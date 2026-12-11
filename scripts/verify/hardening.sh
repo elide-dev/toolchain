@@ -59,6 +59,19 @@ cf_bitcode_ok() {
   done
 }
 
+# cf_bitcode_modules_ok LLVM_BIN CPU FILE TMP — cf_bitcode_ok for every module of bitcode FILE.
+cf_bitcode_modules_ok() {
+  local bin="$1" cpu="$2" f="$3" d="$4/cf-dis" out n=0
+  mkdir -p "$d"; rm -f "$d"/m.ll "$d"/m.ll.*
+  "$bin/llvm-dis" "$f" -o "$d/m.ll" 2>/dev/null || return 1
+  for out in "$d/m.ll" "$d"/m.ll.*; do
+    [ -f "$out" ] || continue
+    n=$((n + 1))
+    cf_bitcode_ok "$cpu" "$(cat "$out")" || return 1
+  done
+  [ "$n" -gt 0 ]
+}
+
 # cf_scan_exempt TRIPLE RELPATH GLIBC_LIST — status 0 when the bundle-relative RELPATH is not ours
 # to mark: on gnu, glibc's prebuilt files (GLIBC_LIST holds sysroot-relative paths, as stage 20
 # writes glibc-files.txt); on musl, musl libc's own files (its assembly has no landing pads and its
@@ -100,7 +113,8 @@ cf_member_problem() {
       fi ;;
     *) printf 'not an ELF object or bitcode (magic %s)\n' "$kind"; return ;;
   esac
-  if [ -n "$bc" ] && ! cf_bitcode_ok "$cpu" "$("$root/bin/llvm-dis" "$bc" -o - 2>/dev/null)"; then
+  # Every module counts: CFI's split LTO units hold two per object (bitcode_modules_text).
+  if [ -n "$bc" ] && ! cf_bitcode_modules_ok "$root/bin" "$cpu" "$bc" "$tmp"; then
     problems="${problems:+$problems,}bitcode"
   fi
   if [ -n "$problems" ]; then printf '%s\n' "$problems"; fi

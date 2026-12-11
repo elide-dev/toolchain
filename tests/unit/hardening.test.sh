@@ -100,11 +100,18 @@ EOF
 out="${2#*=}"
 { printf 'BC\300\336\n'; sed -n 's/^LTO=/FLAGS=/p' "$3"; } > "$out"
 EOF
+  # llvm-dis FILE -o OUT: one module per FLAGS= line; a second module goes to OUT.1, like a split
+  # LTO unit (llvm-dis then writes OUT.0 and OUT.1).
   cat > "$R/bin/llvm-dis" <<'EOF'
 #!/bin/sh
-i=0
-for f in $(sed -n 's/^FLAGS=//p' "$1" | tr ',' ' '); do
-  printf '!%s = !{i32 8, !"%s", i32 1}\n' "$i" "$f"; i=$((i + 1))
+n="$(grep -c '^FLAGS=' "$1")"; k=0
+grep '^FLAGS=' "$1" | while IFS= read -r line; do
+  if [ "$n" -gt 1 ]; then out="$3.$k"; else out="$3"; fi
+  i=0
+  for f in $(printf '%s\n' "${line#FLAGS=}" | tr ',' ' '); do
+    printf '!%s = !{i32 8, !"%s", i32 1}\n' "$i" "$f"; i=$((i + 1))
+  done > "$out"
+  k=$((k + 1))
 done
 EOF
   chmod +x "$T/readelf" "$R/bin/llvm-objcopy" "$R/bin/llvm-dis"
@@ -162,6 +169,12 @@ EOF
   assert_eq "$(check_cf_markers "$R" $G)" "ok    cf markers $G"
   mk "$R/sysroot/$G/usr/lib/libz.a" "$T/m/2/pure.o"
   assert_contains "$(check_cf_markers "$R" $G)" "libz.a(pure.o): bitcode"
+  # Split LTO units (CFI): every module needs the flags.
+  bc "$ok_flags" "$ok_flags" > "$T/m/1/split.o"; bc "$ok_flags" "FLAGS=cf-protection-branch" > "$T/m/2/split.o"
+  mk "$R/sysroot/$G/usr/lib/libz.a" "$T/m/1/split.o"
+  assert_eq "$(check_cf_markers "$R" $G)" "ok    cf markers $G"
+  mk "$R/sysroot/$G/usr/lib/libz.a" "$T/m/2/split.o"
+  assert_contains "$(check_cf_markers "$R" $G)" "libz.a(split.o): bitcode"
   printf 'not an object\n' > "$T/m/2/junk.txt"
   mk "$R/sysroot/$G/usr/lib/libz.a" "$T/m/2/junk.txt"
   assert_contains "$(check_cf_markers "$R" $G)" "libz.a(junk.txt): not an ELF object or bitcode"
