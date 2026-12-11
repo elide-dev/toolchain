@@ -317,8 +317,8 @@ assert_contains "$(BUILD_SANITIZER_VARIANTS=yes sanitizer_manifest_json)" '"cfi"
   `-z shstk`/`-z force-ibt`; recommend `-z cet-report=error` as the qualification gate; say it
   fails today on glibc 2.17's `crt1.o`, `crti.o`, `crtn.o`, `libc_nonshared.a`; no shadow-stack
   claim on musl (components still get `endbr64`); Rust stable has no flag, nightly
-  `-Zcf-protection=full` with `-Zbuild-std`. Roadmap: "marked glibc-floor startup objects" and
-  "`endbr64` in musl libc" as open items, not planned work.
+  `-Zcf-protection=full` with `-Zbuild-std`. Roadmap: marked glibc-floor startup objects as the next
+  planned work; hand-patched `endbr64` in musl libc as not planned.
 - [ ] **Step 2:** `python3 scripts/source-notices.py`, `python3 scripts/ci-changes.py` as
   `AGENTS.md` describes, `mise run lint`, `mise run test`.
 - [ ] **Step 3:** Commit `docs: control-flow hardening and the cfi add-on`.

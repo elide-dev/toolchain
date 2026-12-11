@@ -210,9 +210,8 @@ says:
 - Rust: stable has no cf-protection flag; on nightly, `-Zcf-protection=full` with `-Zbuild-std`;
   without that, Rust objects drop the mark.
 
-`docs/roadmap.md` records arm64e, GCS and aarch64 CFI as not planned, and "marked glibc-floor
-startup objects" and "`endbr64` in musl libc (C and hand-written assembly)" as open items, not
-planned work.
+`docs/roadmap.md` records marked glibc-floor startup objects as the next planned piece of work,
+and arm64e, GCS, aarch64 CFI and hand-patched `endbr64` in musl libc as not planned.
 
 ## 5. Risks
 

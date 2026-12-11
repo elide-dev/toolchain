@@ -223,7 +223,7 @@ Design: [`docs/superpowers/specs/2026-12-11-control-flow-hardening-design.md`](s
 **Your own outputs.** The linker keeps the marker only if every input has it.
 
 - Use lld's `-z cet-report=error` (x86_64) or `-z bti-report=error` (aarch64) as the qualification gate: it fails the link and names each unmarked input. Afterwards, `elide-toolchain check-cf <file>...` checks the note on what you ship (see [check-cf](#use)).
-- With the bundled gnu sysroot that gate fails today on glibc 2.17's startup and support objects (`crt1.o`, `crti.o`, `crtn.o`, `libc_nonshared.a`), which predate CET and BTI. Outputs linked against that sysroot are therefore unmarked. Marked startup objects are an open item, not planned work.
+- With the bundled gnu sysroot that gate fails today on glibc 2.17's startup and support objects (`crt1.o`, `crti.o`, `crtn.o`, `libc_nonshared.a`), which predate CET and BTI. Outputs linked against that sysroot are therefore unmarked. Marked startup objects are the next planned piece of work (see the [roadmap](roadmap.md)).
 - `-z shstk` and `-z force-ibt` (or `-z force-bti`) set the mark whatever the inputs say, so the binary claims a protection its inputs may not have. The toolchain never passes them, and they should not be a consumer default.
 - musl targets: the toolchain claims no shadow-stack support. musl's `setjmp`/`longjmp` and loader are not shadow-stack aware and musl libc is unmarked, so a static musl link is unmarked. Components on musl targets are still compiled with `endbr64` landing pads.
 - Rust: stable rustc has no cf-protection flag and the shipped Rust std is not built with one, so Rust objects drop the mark. On nightly, `-Zcf-protection=full` together with `-Zbuild-std` keeps it.
