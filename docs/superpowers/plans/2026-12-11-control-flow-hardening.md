@@ -294,6 +294,11 @@ assert_contains "$(BUILD_SANITIZER_VARIANTS=yes sanitizer_manifest_json)" '"cfi"
 - [ ] **Step 3:** Implement; keep `src/elide-toolchain` POSIX (`shellcheck -s sh`).
 - [ ] **Step 4:** Rebuild `action/dist/main.js` with the Bun version pinned in `mise.toml`
   using the build command in `action/package.json`. `mise run test` and `mise run lint` pass.
+- [ ] **Step 3b (amendment 3):** `elide-toolchain check-cf [--require shstk|ibt|bti|pac]... FILE...`
+  (spec §4.5): one line per file (`ok` / `MISSING <features>`), exit 0/1/2, default features by
+  machine type (shstk+ibt on x86-64, bti+pac on aarch64). Unit-test argument handling and note
+  parsing with canned readelf text in `tests/unit/helper.test.sh`; document it in
+  `docs/reference.md`.
 - [ ] **Step 5:** Commit `feat: select the cfi add-on from the helper and the action`.
 
 ### Task 8: Documentation
@@ -305,7 +310,7 @@ assert_contains "$(BUILD_SANITIZER_VARIANTS=yes sanitizer_manifest_json)" '"cfi"
   `docs/superpowers/specs/2026-10-05-sanitizer-variants-design.md` §7.2 (replace the
   "out of scope" line with a pointer to the new spec)
 
-- [ ] **Step 1:** Write the section per spec §4.5. Required statements, in these terms:
+- [ ] **Step 1:** Write the section per spec §4.6. Required statements, in these terms:
   markers and CFI traps are checked in CI; run-time CET/BTI enforcement is not verified;
   gnu links need `-z shstk` (glibc 2.17 startup objects are unmarked); musl has no
   enforcement; shipped Rust std is not CET-built; cfi add-on is x86-64 Linux, static

@@ -94,7 +94,7 @@ describe("sanitizer add-ons", () => {
     expect(addonAssetName("2026.10.0", linux, "tsan")!.startsWith(main.replace(/\.tar\.xz$/, "-"))).toBe(true);
     expect(addonAssetName("2026.10.0", linux, "tsan")!.length).toBeGreaterThan(main.length);
   });
-  test("only asan/tsan/msan on linux have add-ons", () => {
+  test("only asan/tsan/msan/cfi on linux have add-ons", () => {
     expect(addonAssetName("2026.10.0", linux, "ubsan")).toBeNull();
     expect(addonAssetName("2026.10.0", linux, "lsan")).toBeNull();
     expect(addonAssetName("2026.10.0", mac, "asan")).toBeNull();
@@ -102,12 +102,26 @@ describe("sanitizer add-ons", () => {
   test("parses the input", () => {
     expect(parseSanitizer("", "")).toBeNull();
     expect(parseSanitizer(" MSan ", "x86_64-unknown-linux-gnu")).toBe("msan");
-    expect(() => parseSanitizer("cfi", "x86_64-unknown-linux-gnu")).toThrow(/Invalid sanitizer/);
+    expect(() => parseSanitizer("kcfi", "x86_64-unknown-linux-gnu")).toThrow(/Invalid sanitizer/);
+    expect(parseSanitizer("CFI", "x86_64-unknown-linux-gnu")).toBe("cfi");
+    expect(parseSanitizer("cfi", "x86_64-unknown-linux-musl")).toBe("cfi");
+    expect(() => parseSanitizer("cfi", "aarch64-unknown-linux-gnu")).toThrow(/x86_64 Linux targets only/);
+    expect(() => parseSanitizer("cfi", "aarch64-unknown-linux-musl")).toThrow(/x86_64 Linux targets only/);
+    expect(() => parseSanitizer("cfi", "arm64-apple-darwin")).toThrow(/x86_64 Linux targets only/);
+    expect(() => parseSanitizer("cfi", "")).toThrow(/requires the target/);
     expect(() => parseSanitizer("asan", "")).toThrow(/requires the target/);
   });
-  test("msan requires its add-on", () => {
+  test("msan and cfi require their add-on", () => {
     expect(addonRequired("msan")).toBe(true);
+    expect(addonRequired("cfi")).toBe(true);
     expect(addonRequired("asan")).toBe(false);
+    expect(addonRequired("ubsan")).toBe(false);
+  });
+  test("cfi has an add-on on linux only", () => {
+    expect(addonAssetName("2026.10.0", linux, "cfi")).toBe("elide-toolchain-2026.10.0-linux-amd64-sanitizer-cfi.tar.xz");
+    expect(addonAssetName("2026.10.0", mac, "cfi")).toBeNull();
+    expect(envArgs("x86_64-unknown-linux-musl", "cfi"))
+      .toEqual(["env", "--format", "json", "--target", "x86_64-unknown-linux-musl", "--sanitizer", "cfi"]);
   });
   test("env arguments", () => {
     expect(envArgs("", null)).toEqual(["env", "--format", "json"]);

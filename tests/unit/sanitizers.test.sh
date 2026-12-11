@@ -208,7 +208,7 @@ done
 assert_contains "$(sed -n '/^build_variant_cxx()/,/^}/p' "$ROOT_DIR/scripts/stages/60-sanitizer-addons.sh")" \
   '"${args[@]}" "${cxx[@]}" "${var[@]}"'
 assert_ok any_cfi_triple
-assert_eq "$(ALL_TARGETS="aarch64-unknown-linux-musl aarch64-unknown-linux-gnu"; any_cfi_triple && echo yes)" "" "no cfi on aarch64"
+assert_eq "$(ALL_TARGETS="aarch64-unknown-linux-musl aarch64-unknown-linux-gnu" any_cfi_triple && echo yes)" "" "no cfi on aarch64"
 mkdir -p "$T/fake-src/llvm/compiler-rt/lib/cfi"
 echo '[cfi-unrelated-cast]' > "$T/fake-src/llvm/compiler-rt/lib/cfi/cfi_ignorelist.txt"
 ROOT_DIR="$T/fake-src" install_cfi_ignorelist "$T/res"

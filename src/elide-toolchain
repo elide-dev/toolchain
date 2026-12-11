@@ -12,13 +12,17 @@
 #       MODE: lto | propeller-baseline | propeller-use=CC,LD | dedubb-apply=FILE |
 #             memprof-instrument | memprof-use=FILE   (prints ELIDE_{C,CXX,LD,RUST}FLAGS)
 #   elide-toolchain sanitizers [--target TRIPLE]
+#       SAN: asan tsan msan ubsan lsan hwasan, or cfi (Clang CFI; x86_64 Linux, needs its add-on)
 #   elide-toolchain addon install sanitizer-SAN [--from FILE|URL] [--no-verify]
 #   elide-toolchain doctor [--sanitizers]
+#   elide-toolchain check-cf [--require shstk|ibt|bti|pac]... FILE...
+#       exit 0 iff every ELF FILE's GNU property note has every required control-flow feature
+#       (default: shstk+ibt on x86-64, bti+pac on aarch64); 1 if one is missing; 2 on usage errors
 set -eu
 
 die() { echo "elide-toolchain: $*" >&2; exit 1; }
 
-usage() { sed -n '2,15s/^# \{0,1\}//p' "$0"; }
+usage() { sed -n '2,/^set -eu$/{/^set -eu$/d;s/^# \{0,1\}//p;}' "$0"; }
 
 self=$0
 while [ -L "$self" ]; do
@@ -219,7 +223,7 @@ san_dir() { echo "$ROOT/share/elide-toolchain/sanitizers"; }
 san_flag() {
   case $1 in
     asan) echo address ;; tsan) echo thread ;; msan) echo memory ;; lsan) echo leak ;;
-    hwasan) echo hwaddress ;; ubsan) echo undefined ;; *) return 1 ;;
+    hwasan) echo hwaddress ;; ubsan) echo undefined ;; cfi) echo cfi ;; *) return 1 ;;
   esac
 }
 
@@ -249,16 +253,23 @@ replace() { # KEY VALUE: set KEY, dropping an earlier value
 
 sanitizer_env() { # TARGET SAN STATIC RUST_TRIPLE_VAR
   target=$1; s=$2
-  san_flag "$s" >/dev/null || die "unknown sanitizer: $s (expected asan tsan msan ubsan lsan hwasan)"
+  san_flag "$s" >/dev/null || die "unknown sanitizer: $s (expected asan tsan msan ubsan lsan hwasan cfi)"
   if [ ! -f "$(san_dir)/$target-$s.cfg" ]; then
-    case $target in
-      *-linux-musl) die "$s is not supported for musl targets (musl is static-only); use the gnu target" ;;
+    case $s:$target in
+      cfi:*) die "cfi is not supported for $target (the cfi add-on is published for x86_64 Linux, gnu and musl)" ;;
+      *:*-linux-musl) die "$s is not supported for musl targets (musl is static-only); use the gnu target" ;;
       *) die "$s is not supported for $target (see: elide-toolchain sanitizers --target $target)" ;;
     esac
   fi
-  if [ "$3" = yes ] && [ "$s" != ubsan ]; then die "--static cannot be combined with --sanitizer $s (its runtime needs dynamic linking)"; fi
+  # ubsan has a static runtime; cfi (trap mode) has none.
+  case $s in ubsan|cfi) ;; *) [ "$3" = no ] || die "--static cannot be combined with --sanitizer $s (its runtime needs dynamic linking)" ;; esac
   sr=$ROOT/sysroot/$target
   case $s in
+    cfi)
+      # An uninstrumented libc++ fails CFI's virtual-call checks: no add-on, no cfi.
+      st=$(addon_state "$target" cfi) || exit 1
+      [ "$st" = installed ] || die "cfi needs its add-on (CFI-built libc++ and components): elide-toolchain addon install sanitizer-cfi, or install $(addon_asset cfi)"
+      sr=$ROOT/sysroot/$target+cfi ;;
     asan|tsan|msan)
       case $target in x86_64-*-linux-gnu)
         st=$(addon_state "$target" "$s") || exit 1
@@ -284,8 +295,10 @@ sanitizer_env() { # TARGET SAN STATIC RUST_TRIPLE_VAR
     replace PKG_CONFIG_SYSROOT_DIR "$sr"
     replace PKG_CONFIG_LIBDIR "$sr/usr/lib/pkgconfig:$sr/usr/share/pkgconfig" ;;
   esac
-  [ "$s" = ubsan ] || add "CARGO_TARGET_${4}_RUSTFLAGS" "-Zsanitizer=$(san_flag "$s") -Zexternal-clangrt"
+  # Rust: ubsan has no rustc counterpart; Rust has no CFI support that matches clang's add-on.
+  case $s in ubsan|cfi) ;; *) add "CARGO_TARGET_${4}_RUSTFLAGS" "-Zsanitizer=$(san_flag "$s") -Zexternal-clangrt" ;; esac
   add ELIDE_SANITIZER "$s"
+  [ "$s" != cfi ] || return 0   # no runtime
   for so in "$ROOT"/lib/clang/*/lib/"$target"/libclang_rt."$s".so \
             "$ROOT"/lib/clang/*/lib/darwin/libclang_rt."${s}"_osx_dynamic.dylib; do
     if [ -f "$so" ]; then add ELIDE_SANITIZER_RUNTIME "$so"; break; fi
@@ -311,7 +324,7 @@ cmd_sanitizers() {
     [ -z "$only" ] || [ "$t" = "$only" ] || continue
     case $s:$t in
       asan:*-linux-gnu|tsan:*-linux-gnu) a="$(addon_state "$t" "$s") (recommended)" || exit 1 ;;
-      msan:*-linux-gnu) a="$(addon_state "$t" "$s") (required)" || exit 1 ;;
+      msan:*-linux-gnu|cfi:*-linux-*) a="$(addon_state "$t" "$s") (required)" || exit 1 ;;
       *) a="n/a" ;;
     esac
     printf '%-28s %-8s %s\n' "$t" "$s" "$a"
@@ -329,8 +342,8 @@ fetch() { # URL OUT
 cmd_addon() {
   [ "${1:-}" = install ] || die "usage: elide-toolchain addon install sanitizer-SAN [--from FILE|URL] [--no-verify]"
   shift
-  [ $# -ge 1 ] || die "addon install: name the add-on (sanitizer-asan, sanitizer-tsan, sanitizer-msan)"
-  case $1 in sanitizer-asan|sanitizer-tsan|sanitizer-msan) s=${1#sanitizer-} ;; *) die "unknown add-on: $1" ;; esac
+  [ $# -ge 1 ] || die "addon install: name the add-on (sanitizer-asan, sanitizer-tsan, sanitizer-msan, sanitizer-cfi)"
+  case $1 in sanitizer-asan|sanitizer-tsan|sanitizer-msan|sanitizer-cfi) s=${1#sanitizer-} ;; *) die "unknown add-on: $1" ;; esac
   has_target x86_64-unknown-linux-gnu || die "sanitizer add-ons are published for linux-amd64 bundles only"
   shift
   from="" verify=yes
@@ -407,6 +420,8 @@ san_trip_source() {
     tsan) printf '#include <pthread.h>\nint x;static void*f(void*a){(void)a;x++;return 0;}\nint main(void){pthread_t a,b;pthread_create(&a,0,f,0);pthread_create(&b,0,f,0);pthread_join(a,0);pthread_join(b,0);return x==7;}\n' ;;
     msan) printf '#include <stdio.h>\n#include <stdlib.h>\nint main(int c,char**v){(void)v;int*p=malloc(8*sizeof(int));if(p[c])puts("y");free(p);return 0;}\n' ;;
     ubsan) printf '#include <limits.h>\nint main(int c,char**v){(void)v;int x=INT_MAX;x+=c;return x==7;}\n' ;;
+    # cfi: int f(int) called through int (*)(double): the indirect-call check traps (SIGILL).
+    cfi) printf '#include <stdio.h>\nint f(int x){return x+1;}\nint main(void){void*volatile p=(void*)f;volatile int r=((int(*)(double))p)(1.0);(void)r;puts("reached");return 0;}\n' ;;
     *) return 1 ;;
   esac
 }
@@ -432,7 +447,7 @@ doctor_sanitizers() {
     label="$t $s"
     [ "$(addon_state "$t" "$s")" = installed ] && label="$label (add-on)"
     if [ "$s" = hwasan ]; then echo "skip  $label: needs the kernel's tagged-address ABI"; continue; fi
-    if [ "$s" = msan ] && [ ! -f "$(san_dir)/$t-msan.addon.cfg" ]; then echo "skip  $label: needs its add-on"; continue; fi
+    case $s in msan|cfi) if [ ! -f "$(san_dir)/$t-$s.addon.cfg" ]; then echo "skip  $label: needs its add-on"; continue; fi ;; esac
     extra=""
     case $t in *-linux-musl) extra=-static ;; esac
     san_trip_source "$s" > "$WORK/trip-$name.c"
@@ -447,13 +462,84 @@ doctor_sanitizers() {
       echo "FAIL  $label: trip program does not build: $(head -n 2 "$WORK/err-$name" | tr '\n' ' ')"
       src=1; continue
     fi
-    if "$WORK/trip-$name" >"$WORK/log-$name" 2>&1 || ! grep -qF "$(san_report "$s")" "$WORK/log-$name"; then
+    if [ "$s" = cfi ]; then
+      # Trap mode prints nothing: the program must die with SIGILL (status 132) before "reached".
+      # trip_rc, not rc: POSIX sh has no locals, and cmd_doctor's rc is its exit status.
+      trip_rc=0; "$WORK/trip-$name" >"$WORK/log-$name" 2>&1 || trip_rc=$?
+      if [ "$trip_rc" -ne 132 ] || grep -q reached "$WORK/log-$name"; then
+        echo "FAIL  $label: the CFI check did not trap (exit $trip_rc)"
+        src=1; continue
+      fi
+    elif "$WORK/trip-$name" >"$WORK/log-$name" 2>&1 || ! grep -qF "$(san_report "$s")" "$WORK/log-$name"; then
       echo "FAIL  $label: no '$(san_report "$s")' report"
       src=1; continue
     fi
     echo "ok    $label"
   done
   return "$src"
+}
+
+# ---- check-cf: control-flow markers (docs/superpowers/specs/2026-12-11-control-flow-hardening-design.md) ----
+
+# cf_features — the control-flow features named by `readelf -n` text on stdin, lowercase, one per
+# line ("x86 feature: IBT, SHSTK" -> ibt, shstk; "AArch64 feature: BTI, PAC, GCS" -> bti, pac, gcs).
+cf_features() {
+  sed -n 's/.*[Xx]86 feature: *//p; s/.*[Aa][Aa]rch64 feature: *//p' \
+    | tr ',' '\n' | tr -d ' \t' | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz' | awk 'NF'
+}
+
+# cf_default_features — the features a CET- or BTI-marked object has, by readelf -h's Machine line
+# on stdin; empty for other machines.
+cf_default_features() {
+  m=$(sed -n 's/^ *Machine: *//p' | head -n 1)
+  case $m in
+    *X86-64*|*x86-64*|*x86_64*) echo "shstk ibt" ;;
+    *AArch64*|*aarch64*) echo "bti pac" ;;
+  esac
+}
+
+cmd_check_cf() {
+  req="" rc=0
+  re=$ROOT/bin/llvm-readelf
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --require|--require=*)
+        if [ "$1" = --require ]; then
+          [ $# -ge 2 ] || { echo "elide-toolchain: --require needs shstk, ibt, bti or pac" >&2; exit 2; }
+          f=$2; shift 2
+        else
+          f=${1#--require=}; shift
+        fi
+        case $f in shstk|ibt|bti|pac) req="$req $f" ;; *) echo "elide-toolchain: unknown feature: $f (expected shstk, ibt, bti or pac)" >&2; exit 2 ;; esac ;;
+      --) shift; break ;;
+      -*) echo "elide-toolchain: check-cf: unknown option: $1" >&2; exit 2 ;;
+      *) break ;;
+    esac
+  done
+  [ $# -gt 0 ] || { echo "usage: elide-toolchain check-cf [--require shstk|ibt|bti|pac]... FILE..." >&2; exit 2; }
+  [ -x "$re" ] || { echo "elide-toolchain: no llvm-readelf in $ROOT/bin" >&2; exit 2; }
+  for file in "$@"; do
+    if [ ! -f "$file" ] || [ "$(od -An -tx1 -N4 "$file" 2>/dev/null | tr -d ' \n')" != 7f454c46 ]; then
+      echo "$file: not an ELF file" >&2; rc=2; continue
+    fi
+    want=$req
+    if [ -z "$want" ]; then
+      want=$("$re" -h "$file" 2>/dev/null | cf_default_features)
+      if [ -z "$want" ]; then echo "$file: no default control-flow features for its machine; use --require" >&2; rc=2; continue; fi
+    fi
+    have=" $("$re" -n "$file" 2>/dev/null | cf_features | tr '\n' ' ')"
+    missing=""
+    for f in $want; do
+      case $have in *" $f "*) ;; *) case " $missing " in *" $f "*) ;; *) missing="$missing $f" ;; esac ;; esac
+    done
+    if [ -z "$missing" ]; then
+      echo "$file: ok"
+    else
+      echo "$file: MISSING${missing}"
+      [ "$rc" -eq 2 ] || rc=1
+    fi
+  done
+  exit "$rc"
 }
 
 cmd=${1:-help}
@@ -467,6 +553,7 @@ case $cmd in
   sanitizers) cmd_sanitizers "$@" ;;
   addon) cmd_addon "$@" ;;
   doctor) cmd_doctor "$@" ;;
+  check-cf) cmd_check_cf "$@" ;;
   help|-h|--help) usage ;;
   *) die "unknown command: $cmd (try --help)" ;;
 esac

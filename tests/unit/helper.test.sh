@@ -199,6 +199,112 @@ assert_fails "$H" addon
 assert_fails "$H" addon list
 assert_fails "$H" sanitizers --target aarch64-unknown-linux-gnu
 
+# --- cfi (spec 2026-12-11 §4.4): no runtime, needs its add-on ------------------------------------
+for t in $G $M; do : > "$SD/$t-cfi.cfg"; done
+assert_fails "$H" env --target $M --sanitizer cfi
+assert_contains "$("$H" env --target $M --sanitizer cfi 2>&1 || true)" "sanitizer-cfi"
+assert_contains "$("$H" sanitizers --target $M)" "absent (required)"
+mkdir -p "$B/sysroot/$M+cfi/usr/lib"
+: > "$SD/$M-cfi.addon.cfg"
+printf '{"sanitizer": "cfi", "version": "2026.10.0"}\n' > "$SD/cfi.addon.json"
+out="$("$H" env --target $M --sanitizer cfi --format json)"
+assert_eq "$(q ELIDE_SANITIZER)" "cfi"
+assert_eq "$(q CC)" "$root/bin/$M-cfi-clang"
+assert_eq "$(q CXX)" "$root/bin/$M-cfi-clang++"
+assert_eq "$(q CMAKE_TOOLCHAIN_FILE)" "$root/share/elide-toolchain/cmake/$M-cfi.cmake"
+assert_eq "$(q PKG_CONFIG_SYSROOT_DIR)" "$root/sysroot/$M+cfi"
+assert_not_contains "$out" "ELIDE_SANITIZER_RUNTIME"
+assert_not_contains "$out" "RUSTFLAGS"
+assert_not_contains "$out" "-Zsanitizer"
+out="$("$H" env --target $M --static --sanitizer cfi --format json)"
+assert_eq "$(q LDFLAGS)" "-static" "--static is accepted with cfi on musl"
+assert_contains "$("$H" sanitizers --target $M)" "installed (required)"
+: > "$B/lib/clang/23/lib/$G/libclang_rt.cfi.so"   # never reported as a runtime for cfi
+: > "$SD/$G-cfi.addon.cfg"; mkdir -p "$B/sysroot/$G+cfi/usr/lib"
+assert_not_contains "$("$H" env --target $G --sanitizer cfi --format json)" "ELIDE_SANITIZER_RUNTIME"
+rm -f "$B/lib/clang/23/lib/$G/libclang_rt.cfi.so"
+printf '{"sanitizer": "cfi", "version": "1999.1.0"}\n' > "$SD/cfi.addon.json"
+assert_fails "$H" env --target $M --sanitizer cfi
+# unsupported targets: aarch64 and darwin bundles ship no cfi cfg
+for t in aarch64-unknown-linux-musl aarch64-unknown-linux-gnu arm64-apple-darwin; do
+  touch "$B/bin/$t.cfg"
+  assert_fails "$H" env --target $t --sanitizer cfi
+  assert_contains "$("$H" env --target $t --sanitizer cfi 2>&1 || true)" "cfi is not supported for $t"
+  rm -f "$B/bin/$t.cfg"
+done
+# addon install sanitizer-cfi
+A3="$T/a3"; mkdir -p "$A3/elide-toolchain/share/elide-toolchain/sanitizers"
+printf '{"sanitizer": "cfi", "version": "2026.10.0"}\n' > "$A3/elide-toolchain/share/elide-toolchain/sanitizers/cfi.addon.json"
+for t in $G $M; do : > "$A3/elide-toolchain/share/elide-toolchain/sanitizers/$t-cfi.addon.cfg"; done
+tar -C "$A3" -cJf "$T/cfi.tar.xz" elide-toolchain
+assert_ok "$H" addon install sanitizer-cfi --from "$T/cfi.tar.xz" --no-verify
+assert_eq "$(q3() { "$H" env --target $M --sanitizer cfi --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["ELIDE_SANITIZER"])'; }; q3)" "cfi"
+assert_contains "$("$H" addon install 2>&1 || true)" "sanitizer-cfi"
+
+# --- check-cf (amendment 3): canned llvm-readelf output per file --------------------------------
+CF="$T/cf"; mkdir -p "$CF"
+cat > "$B/bin/llvm-readelf" <<'FAKE'
+#!/bin/sh
+# -h FILE -> Machine line from the file's MACHINE= line; -n FILE -> its NOTE= lines as properties.
+case $1 in
+  -h) sed -n 's/^MACHINE=\(.*\)/  Machine:                           \1/p' "$2" ;;
+  -n) sed -n 's/^NOTE=\(.*\)/    Properties:    \1/p' "$2" ;;
+esac
+FAKE
+chmod +x "$B/bin/llvm-readelf"
+elf() { printf '\177ELF\n'; printf '%s\n' "$@"; }
+elf "MACHINE=Advanced Micro Devices X86-64" "NOTE=x86 feature: IBT, SHSTK" > "$CF/x-ok"
+elf "MACHINE=Advanced Micro Devices X86-64" "NOTE=x86 ISA needed: x86-64-baseline" "NOTE=x86 feature: SHSTK, IBT" > "$CF/x-ok2"
+elf "MACHINE=Advanced Micro Devices X86-64" "NOTE=x86 feature: SHSTK" > "$CF/x-noibt"
+elf "MACHINE=Advanced Micro Devices X86-64" > "$CF/x-none"
+elf "MACHINE=AArch64" "NOTE=aarch64 feature: BTI, PAC, GCS" > "$CF/a-ok"
+elf "MACHINE=AArch64" "NOTE=AArch64 feature: PAC" > "$CF/a-nobti"
+elf "MACHINE=RISC-V" > "$CF/riscv"
+printf 'not elf\n' > "$CF/text"
+cf() { "$H" check-cf "$@" 2>&1; echo "rc=$?"; }
+assert_eq "$(cf "$CF/x-ok")" "$CF/x-ok: ok
+rc=0"
+assert_eq "$(cf "$CF/x-ok" "$CF/x-ok2" "$CF/a-ok")" "$CF/x-ok: ok
+$CF/x-ok2: ok
+$CF/a-ok: ok
+rc=0"
+assert_eq "$(cf "$CF/x-noibt")" "$CF/x-noibt: MISSING ibt
+rc=1"
+assert_eq "$(cf "$CF/x-none")" "$CF/x-none: MISSING shstk ibt
+rc=1"
+assert_eq "$(cf "$CF/a-nobti")" "$CF/a-nobti: MISSING bti
+rc=1"
+assert_contains "$(cf "$CF/x-ok" "$CF/x-noibt")" "$CF/x-ok: ok"
+assert_contains "$(cf "$CF/x-ok" "$CF/x-noibt")" "rc=1"
+# --require replaces the machine default
+assert_eq "$(cf --require shstk "$CF/x-noibt")" "$CF/x-noibt: ok
+rc=0"
+assert_eq "$(cf --require=ibt --require shstk "$CF/x-noibt")" "$CF/x-noibt: MISSING ibt
+rc=1"
+assert_eq "$(cf --require bti "$CF/x-ok")" "$CF/x-ok: MISSING bti
+rc=1"
+assert_eq "$(cf --require pac "$CF/a-nobti")" "$CF/a-nobti: ok
+rc=0"
+assert_eq "$(cf --require shstk -- "$CF/x-ok")" "$CF/x-ok: ok
+rc=0"
+# usage errors and non-ELF input: exit 2
+assert_contains "$(cf)" "rc=2"
+assert_contains "$(cf --require)" "rc=2"
+assert_contains "$(cf --require gcs "$CF/x-ok")" "rc=2"
+assert_contains "$(cf --bogus "$CF/x-ok")" "rc=2"
+assert_contains "$(cf "$CF/text")" "not an ELF file"
+assert_contains "$(cf "$CF/text")" "rc=2"
+assert_contains "$(cf "$CF/missing")" "rc=2"
+assert_contains "$(cf "$CF/riscv")" "use --require"
+assert_contains "$(cf "$CF/riscv")" "rc=2"
+assert_contains "$(cf "$CF/x-noibt" "$CF/text")" "rc=2"
+assert_contains "$(cf "$CF/text" "$CF/x-noibt")" "rc=2"
+assert_eq "$(cf --require bti "$CF/riscv")" "$CF/riscv: MISSING bti
+rc=1"
+rm -f "$B/bin/llvm-readelf"
+assert_contains "$(cf "$CF/x-ok")" "rc=2"
+assert_contains "$("$H" help)" "check-cf"
+
 # doctor --sanitizers on a fake bundle: one generic fake compiler writes programs that print the
 # right report for trip-<target>-<san>.c and run clean otherwise.
 D="$T/doc/elide-toolchain"; DS="$D/share/elide-toolchain/sanitizers"
@@ -213,6 +319,10 @@ case ${src##*/} in
   trip-*-asan.c) r=heap-buffer-overflow ;; trip-*-tsan.c) r="${FAKE_TSAN:-data race}" ;;
   trip-*-ubsan.c) r="runtime error" ;; *) r="" ;;
 esac
+case ${src##*/} in trip-*-cfi.c)
+  if [ "${FAKE_CFI:-}" = trap ]; then printf '#!/bin/sh\nkill -ILL $$\n' > "$out"; else printf '#!/bin/sh\necho reached\n' > "$out"; fi
+  chmod +x "$out"; exit 0 ;;
+esac
 if [ -n "$r" ]; then printf '#!/bin/sh\necho "ERROR: %s"\nexit 1\n' "$r" > "$out"; else printf '#!/bin/sh\necho ok\n' > "$out"; fi
 chmod +x "$out"
 FAKE
@@ -221,7 +331,7 @@ for t in $G $M; do
   : > "$D/bin/$t.cfg"
   for d in clang clang++; do ln -s fakecc "$D/bin/$t-$d"; done
 done
-for c in $G-asan $G-tsan $G-msan $G-hwasan $M-ubsan; do
+for c in $G-asan $G-tsan $G-msan $G-hwasan $M-ubsan $M-cfi; do
   : > "$DS/$c.cfg"; for d in clang clang++; do ln -s fakecc "$D/bin/$c-$d"; done
 done
 doc="$("$D/bin/elide-toolchain" doctor --sanitizers)"; rc=$?
@@ -231,6 +341,16 @@ assert_contains "$doc" "ok    $G tsan"
 assert_contains "$doc" "ok    $M ubsan"
 assert_contains "$doc" "skip  $G msan: needs its add-on"
 assert_contains "$doc" "skip  $G hwasan"
+assert_contains "$doc" "skip  $M cfi: needs its add-on"
+# with the cfi add-on, the trip program must die with SIGILL before printing "reached"
+: > "$DS/$M-cfi.addon.cfg"; printf '{"sanitizer": "cfi", "version": "2026.10.0"}\n' > "$DS/cfi.addon.json"
+doc="$(FAKE_CFI="trap" "$D/bin/elide-toolchain" doctor --sanitizers)"; rc=$?
+assert_eq "$rc" "0" "doctor passes a trapping cfi build"
+assert_contains "$doc" "ok    $M cfi (add-on)"
+doc="$("$D/bin/elide-toolchain" doctor --sanitizers)"; rc=$?
+assert_eq "$rc" "1" "a cfi build that does not trap fails doctor"
+assert_contains "$doc" "FAIL  $M cfi (add-on): the CFI check did not trap (exit 0)"
+rm -f "$DS/$M-cfi.addon.cfg" "$DS/cfi.addon.json"
 assert_not_contains "$("$D/bin/elide-toolchain" doctor)" "asan"
 doc="$(FAKE_TSAN=nothing "$D/bin/elide-toolchain" doctor --sanitizers)"; rc=$?
 assert_eq "$rc" "1" "a sanitizer that does not report fails doctor"

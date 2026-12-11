@@ -178,7 +178,17 @@ component is dropped from the add-on and listed as unsupported instead.
 sanitizer-cfi`), `action/` (`sanitizer: cfi`, rebuilt `dist/main.js`), manifest `sanitizers`
 and `addons` sections.
 
-### 4.5 Documentation
+### 4.5 Consumer verifier
+
+`elide-toolchain check-cf [--require shstk|ibt|bti|pac]... FILE...` (POSIX sh, in
+`src/elide-toolchain`) lets consumers gate their own outputs. For each ELF file it reads the GNU
+property note with the bundle's own `llvm-readelf` and prints `FILE: ok` or
+`FILE: MISSING <features>`. The default requirement follows the machine type: `shstk ibt` on
+x86-64, `bti pac` on aarch64; `--require` replaces it. Exit 0 only when every file has every
+required feature, 1 when one is missing, 2 on usage errors or non-ELF input. It checks the
+marker only, never enforcement. Documented in `docs/reference.md`.
+
+### 4.6 Documentation
 
 `docs/reference.md` gains "Control-flow hardening": what is compiled in per triple; that gnu
 links need `-z shstk` because of the 2.17 startup objects; that musl has no enforcement; that
