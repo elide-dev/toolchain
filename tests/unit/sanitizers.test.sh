@@ -18,13 +18,32 @@ assert_eq "$(triple_sanitizers aarch64-unknown-linux-gnu)" "asan lsan tsan msan 
 assert_eq "$(triple_sanitizers $M)" "ubsan"
 assert_eq "$(triple_sanitizers arm64-apple-darwin)" "asan tsan ubsan"
 assert_eq "$(BUILD_SANITIZERS=no triple_sanitizers $G)" ""
-assert_eq "$(BUILD_SANITIZER_VARIANTS=yes triple_variants $G)" "asan tsan msan"
-assert_eq "$(BUILD_SANITIZER_VARIANTS=yes triple_variants $M)" ""
+assert_eq "$(BUILD_SANITIZER_VARIANTS=yes triple_variants $G)" "asan tsan msan cfi"
+assert_eq "$(BUILD_SANITIZER_VARIANTS=yes triple_variants $M)" "cfi"
 assert_eq "$(BUILD_SANITIZER_VARIANTS=no triple_variants $G)" ""
-assert_eq "$(BUILD_SANITIZER_VARIANTS=yes all_variants)" "asan tsan msan"
+assert_eq "$(BUILD_SANITIZER_VARIANTS=no triple_variants $M)" ""
+assert_eq "$(BUILD_SANITIZERS=no BUILD_SANITIZER_VARIANTS=yes triple_variants $M)" ""
+assert_eq "$(BUILD_SANITIZER_VARIANTS=yes CFI_VARIANT_LIBCS=gnu triple_variants $M)" ""
+assert_eq "$(BUILD_SANITIZER_VARIANTS=yes all_variants)" "asan tsan msan cfi"
+assert_eq "$(BUILD_SANITIZER_VARIANTS=yes ALL_TARGETS=$M all_variants)" "cfi"
+assert_eq "$(variant_names)" "asan tsan msan cfi"
+# front-ends: runtime sanitizers plus cfi where the CPU and libc qualify, add-ons built or not
+assert_eq "$(triple_frontends $G)" "asan lsan tsan msan ubsan cfi"
+assert_eq "$(BUILD_SANITIZER_VARIANTS=no triple_frontends $M)" "ubsan cfi"
+assert_eq "$(triple_frontends aarch64-unknown-linux-gnu)" "asan lsan tsan msan ubsan hwasan"
+assert_eq "$(triple_frontends aarch64-unknown-linux-musl)" "ubsan"
+assert_eq "$(triple_frontends arm64-apple-darwin)" "asan tsan ubsan"
+assert_eq "$(BUILD_SANITIZERS=no triple_frontends $G)" ""
+assert_eq "$(triple_sanitizers $G)" "asan lsan tsan msan ubsan" "cfi has no runtime"
+assert_eq "$(san_flag cfi)" "cfi"
+assert_ok san_is_cfi cfi
+assert_fails san_is_cfi asan
+assert_fails san_cmake cfi
 # add-ons are x86_64-only (SANITIZER_VARIANT_CPUS)
 assert_eq "$(BUILD_SANITIZER_VARIANTS=yes triple_variants aarch64-unknown-linux-gnu)" ""
 assert_eq "$(BUILD_SANITIZER_VARIANTS=yes ALL_TARGETS="aarch64-unknown-linux-gnu aarch64-unknown-linux-musl" all_variants)" ""
+assert_eq "$(BUILD_SANITIZER_VARIANTS=yes triple_variants aarch64-unknown-linux-musl)" ""
+assert_eq "$(BUILD_SANITIZER_VARIANTS=yes triple_variants arm64-apple-darwin)" ""
 assert_ok triple_has_libfuzzer $G
 assert_fails triple_has_libfuzzer $M
 assert_eq "$(san_flag msan)" "memory"
@@ -132,9 +151,31 @@ assert_eq "$(component_variant_args aws-lc)" ""
 assert_eq "$(SANITIZER_LAYER=msan component_variant_args aws-lc)" "-DOPENSSL_NO_ASM=1"
 assert_eq "$(SANITIZER_LAYER=asan component_variant_args aws-lc)" ""
 assert_eq "$(SANITIZER_LAYER=msan component_variant_args openssl)" "no-asm"
+assert_eq "$(SANITIZER_LAYER=cfi component_variant_args zlib)" ""
+assert_eq "$(SANITIZER_LAYER=cfi component_variant_args aws-lc)" ""
+# cfi layer: pure ThinLTO bitcode (-fno-fat-lto-objects after the profile's -ffat-lto-objects), and
+# a component's ignorelist from src/cfi/ when one exists.
+cf="$(SANITIZER_LAYER=cfi target_cflags $M)"
+assert_contains "$cf" "--config=/tc/share/elide-toolchain/sanitizers/$M-cfi.cfg -L/tc/lib/$M/cfi"
+assert_eq "${cf##* }" "-fno-fat-lto-objects" "-fno-fat-lto-objects comes last"
+assert_not_contains "$cf" "-fsanitize-ignorelist"
+assert_not_contains "$(SANITIZER_LAYER=asan target_cflags $G)" "-fno-fat-lto-objects"
+mkdir -p "$T/src/cfi"; : > "$T/src/cfi/zlib.ignorelist.txt"
+assert_contains "$(CFI_SRC_DIR="$T/src/cfi" CFI_COMPONENT=zlib SANITIZER_LAYER=cfi target_cflags $M)" \
+  "-fsanitize-ignorelist=$T/src/cfi/zlib.ignorelist.txt"
+assert_not_contains "$(CFI_SRC_DIR="$T/src/cfi" CFI_COMPONENT=zstd SANITIZER_LAYER=cfi target_cflags $M)" "-fsanitize-ignorelist"
+assert_not_contains "$(CFI_SRC_DIR="$T/src/cfi" CFI_COMPONENT=zlib SANITIZER_LAYER=asan target_cflags $G)" "-fsanitize-ignorelist"
 
 # --- front-ends ----------------------------------------------------------------------------------
 assert_eq "$(render_san_cfg $G msan | xargs)" "-fsanitize=memory -fsanitize-memory-track-origins -fno-omit-frame-pointer"
+assert_eq "$(render_san_cfg $G cfi)" "-fsanitize=cfi
+-flto=thin
+-fvisibility=hidden
+-fsanitize-cfi-icall-generalize-pointers"
+assert_contains "$(render_san_wrapper $M cfi clang)" "cfi needs its add-on"
+assert_contains "$(render_san_wrapper $M cfi clang)" "exit 2"
+assert_contains "$(render_san_addon_cfg $M cfi)" "--sysroot=<CFGDIR>/../../../sysroot/$M+cfi"
+assert_contains "$(render_san_addon_cfg $M cfi)" "-L<CFGDIR>/../../../lib/$M/cfi"
 assert_contains "$(render_san_addon_cfg $G asan)" "--sysroot=<CFGDIR>/../../../sysroot/$G+asan"
 assert_contains "$(render_san_addon_cfg $G asan)" "-isystem <CFGDIR>/../../../include/$G/asan/c++/v1"
 assert_not_contains "$(render_san_addon_cfg $G msan)" "-isystem"
@@ -144,7 +185,7 @@ assert_contains "$cm" "bin/$G-tsan-clang++\""
 assert_contains "$cm" "if(EXISTS \"\${_ET_ROOT}/sysroot/$G+tsan/usr/lib\")"
 assert_not_contains "$(render_san_toolchain_cmake arm64-apple-darwin asan)" "CMAKE_SYSROOT"
 if command -v shellcheck >/dev/null 2>&1; then
-  for s in asan msan; do
+  for s in asan msan cfi; do
     render_san_wrapper $G $s clang > "$T/w-$s.sh"
     assert_ok shellcheck -s sh "$T/w-$s.sh"
   done
@@ -156,8 +197,23 @@ printf '#!/bin/sh\necho "clang $*"\n' > "$P/bin/clang"; chmod +x "$P/bin/clang"
 printf '#!/bin/sh\necho "clang++ $*"\n' > "$P/bin/clang++"; chmod +x "$P/bin/clang++"
 install_frontends "$P"
 Pr="$(cd "$P" && pwd -P)"
-for f in $G-asan-clang $G-msan-clang++ $G-lsan-clang $M-ubsan-clang; do assert_file "$P/bin/$f"; done
+for f in $G-asan-clang $G-msan-clang++ $G-lsan-clang $M-ubsan-clang $G-cfi-clang $M-cfi-clang++; do assert_file "$P/bin/$f"; done
+assert_file "$P/share/elide-toolchain/sanitizers/$M-cfi.cfg"
+assert_file "$P/share/elide-toolchain/cmake/$M-cfi.cmake"
 assert_fails test -e "$P/bin/$M-asan-clang"
+# Without its add-on the cfi wrapper refuses (exit 2) and names the add-on.
+"$P/bin/$M-cfi-clang" -c a.c > "$T/cfi.out" 2>&1; rc=$?
+assert_eq "$rc" 2 "cfi wrapper exits 2 without its add-on"
+assert_contains "$(cat "$T/cfi.out")" "add-on"
+install_sanitizer_addon_frontends "$P" $M cfi
+out="$("$P/bin/$M-cfi-clang" -c a.c)"
+assert_contains "$out" "--config=$Pr/bin/../share/elide-toolchain/sanitizers/$M-cfi.cfg"
+assert_contains "$out" "$M-cfi.addon.cfg"
+# aarch64 and darwin bundles get no cfi front-end.
+P2="$T/p2"; mkdir -p "$P2/bin"
+ALL_TARGETS="aarch64-unknown-linux-musl aarch64-unknown-linux-gnu" install_frontends "$P2"
+ALL_TARGETS="arm64-apple-darwin" install_frontends "$P2"
+assert_eq "$(find "$P2" -name '*cfi*' | head -1)" "" "no cfi wrapper, cfg or cmake file on aarch64/darwin"
 assert_file "$P/share/elide-toolchain/cmake/$G-asan.cmake"
 out="$("$P/bin/$G-asan-clang" -c a.c)"
 assert_contains "$out" "--config=$Pr/bin/../share/elide-toolchain/sanitizers/$G-asan.cfg"
@@ -178,14 +234,27 @@ assert_contains "$ap" "elide-toolchain/lib/$G/asan"
 assert_contains "$ap" "elide-toolchain/include/$G/asan"
 assert_contains "$ap" "elide-toolchain/share/elide-toolchain/sanitizers/asan.addon.json"
 assert_not_contains "$(addon_paths msan)" "include/"
-dupes="$(for s in asan tsan msan; do addon_paths "$s"; done | sort | uniq -d)"
+acfi="$(addon_paths cfi)"
+assert_contains "$acfi" "elide-toolchain/sysroot/$M+cfi"
+assert_contains "$acfi" "elide-toolchain/sysroot/$G+cfi"
+assert_contains "$acfi" "elide-toolchain/lib/$M/cfi"
+assert_contains "$acfi" "elide-toolchain/share/elide-toolchain/sanitizers/$M-cfi.addon.cfg"
+assert_contains "$acfi" "elide-toolchain/share/elide-toolchain/sanitizers/cfi.addon.json"
+assert_not_contains "$acfi" "include/"
+assert_eq "$(BUILD_SANITIZER_VARIANTS=no addon_excludes)" "" "no add-on paths without BUILD_SANITIZER_VARIANTS"
+dupes="$(for s in asan tsan msan cfi; do addon_paths "$s"; done | sort | uniq -d)"
 assert_eq "$dupes" "" "add-on path sets are disjoint"
 assert_contains "$(addon_excludes | head -1)" "--exclude=elide-toolchain/"
 assert_eq "$(addon_json msan | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["sanitizer"], d["version"]==sys.argv[1], d["triples"])' "$TOOLCHAIN_VERSION")" \
   "msan True ['$G']"
 mj="$(sanitizer_manifest_json)"
 assert_eq "$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["sanitizers"][sys.argv[2]]["addons"], d["sanitizers"][sys.argv[3]]["runtimes"], sorted(d["addons"]))' "$mj" $G $M)" \
-  "['asan', 'tsan', 'msan'] ['ubsan'] ['asan', 'msan', 'tsan']"
+  "['asan', 'tsan', 'msan', 'cfi'] ['ubsan'] ['asan', 'cfi', 'msan', 'tsan']"
+assert_eq "$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["sanitizers"][sys.argv[2]])' "$mj" $M)" \
+  "{'runtimes': ['ubsan'], 'addons': ['cfi']}" "cfi is an add-on, never a runtime"
+assert_contains "$mj" '"cfi": "elide-toolchain-'
+assert_eq "$(addon_json cfi | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["sanitizer"], d["triples"])')" \
+  "cfi ['$M', '$G']"
 assert_contains "$(BUILD_SANITIZER_VARIANTS=no sanitizer_manifest_json)" '"addons": {}'
 assert_contains "$(SANITIZER_MANIFEST="$mj" ENABLED_COMPONENTS=zstd python3 "$ROOT_DIR/scripts/gen-manifest.py" manifest)" '"sanitizers"'
 

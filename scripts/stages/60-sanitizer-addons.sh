@@ -36,13 +36,13 @@ remove_stale_addons() {
   local t s sd
   sd="$(san_cfg_dir "$BUNDLE_DIR")"
   for t in $ALL_TARGETS; do
-    for s in $SANITIZER_VARIANTS; do
+    for s in $(variant_names); do
       case " $(triple_variants "$t") " in *" $s "*) continue ;; esac
       rm -rf "${BUNDLE_DIR:?}/lib/$t/$s" "$BUNDLE_DIR/sysroot/$t+$s" "$sd/$t-$s.addon.cfg"
       if [ "$s" = asan ]; then rm -rf "${BUNDLE_DIR:?}/include/$t/asan"; fi
     done
   done
-  for s in $SANITIZER_VARIANTS; do
+  for s in $(variant_names); do
     case " $(all_variants) " in *" $s "*) ;; *) rm -f "$sd/$s.addon.json" ;; esac
   done
 }
