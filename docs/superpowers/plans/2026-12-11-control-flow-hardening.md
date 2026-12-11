@@ -129,9 +129,14 @@ case "$(target_cflags arm64-apple-darwin)" in *cf-protection*) fail "darwin got 
   - `cf_marker_features CPU` → `IBT SHSTK` | `BTI PAC` | empty.
   - `cf_note_ok CPU NOTES_TEXT` → status 0 when the readelf `-n` text has a property line
     containing every feature for CPU.
+  - `cf_bitcode_ok CPU LLVM_DIS_TEXT` (amendment 2) → status 0 when the module sets both flags
+    (`cf-protection-branch`, `cf-protection-return` on x86_64; `branch-target-enforcement`,
+    `sign-return-address` on aarch64) to a non-zero value. Pure bitcode is checked with it; a
+    fat object must pass both it (on its `.llvm.lto` section) and `cf_note_ok`.
   - `cf_scan_exempt TRIPLE RELPATH GLIBC_LIST` → status 0 when the bundle-relative path is
     exempt (spec §4.3).
-  - `check_cf_markers ROOT TRIPLE` → `pass`/`fail` named `cf markers <T>`.
+  - `check_cf_markers ROOT TRIPLE [VARIANT]` → `pass`/`fail` named `cf markers <T>`; with
+    VARIANT, the add-on's real files only (used for cfi in Task 6).
 
 - [ ] **Step 1: Failing tests:**
 

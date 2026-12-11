@@ -107,8 +107,15 @@ per Linux triple from `run_all_checks`.
 
 - Scanned: every `.o` and every archive member under `sysroot/<T>/usr/lib`, `lib/<T>` and
   `lib/clang/<major>/lib/<T>`.
-- A member passes when it is not ELF (pure bitcode) or its `.note.gnu.property` lists both
-  features for the CPU.
+- A native ELF member passes when its `.note.gnu.property` lists both features for the CPU.
+- Bitcode must carry the mark too: an LTO link drops the note if any merged module lacks the
+  module flags the code generator turns into it (`X86AsmPrinter` emits IBT/SHSTK from
+  `cf-protection-branch`/`cf-protection-return`; AArch64 BTI/PAC from
+  `branch-target-enforcement`/`sign-return-address`). A member with bitcode (pure bitcode, or
+  the `.llvm.lto` section of a fat object) must set both flags to a non-zero value in its
+  `llvm-dis` output; a fat object must pass both the note check and the bitcode check.
+- The same scan runs over the cfi add-on's real files (`sysroot/<T>+cfi/usr/lib`,
+  `lib/<T>/cfi`), whose archives are pure bitcode, as `check_cf_markers ROOT T cfi`.
 - Exempt: paths in `glibc-files.txt` (gnu); musl libc's own files (`libc.a`, `crt1.o`,
   `Scrt1.o`, `rcrt1.o`, `crti.o`, `crtn.o` and the stub archives) on musl; nothing else.
 - On musl the scan is still run for components and runtimes, so they stay marked.

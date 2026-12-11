@@ -16,6 +16,10 @@ smoke_dir() { printf '%s/smoke/%s\n' "$VERIFY_DIR" "$1"; }
 # shellcheck source=scripts/verify/sanitizers.sh
 source "$ROOT_DIR/scripts/verify/sanitizers.sh"
 
+# Control-flow marker scan (check_cf_markers).
+# shellcheck source=scripts/verify/hardening.sh
+source "$ROOT_DIR/scripts/verify/hardening.sh"
+
 # check_smoke ROOT TRIPLE — C and C++ hello-worlds compile, link and run (musl: fully static).
 check_smoke() {
   local root="$1" t="$2" d static=() name="smoke $2${3:+ ($3)}"
@@ -732,6 +736,7 @@ run_all_checks() {
     check_werror "$root" "$t"
     check_components "$root" "$t"
     check_bitcode "$root" "$t"
+    if [ "$(triple_os "$t")" = linux ]; then check_cf_markers "$root" "$t"; fi
     check_rust "$root" "$t"
     if [ "$(triple_os "$t")" = linux ]; then check_fat_lto "$root" "$t"; fi
     if [ "$(triple_libc "$t")" = gnu ]; then
