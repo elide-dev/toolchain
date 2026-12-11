@@ -312,9 +312,13 @@ assert_contains "$(BUILD_SANITIZER_VARIANTS=yes sanitizer_manifest_json)" '"cfi"
 
 - [ ] **Step 1:** Write the section per spec §4.6. Required statements, in these terms:
   markers and CFI traps are checked in CI; run-time CET/BTI enforcement is not verified;
-  gnu links need `-z shstk` (glibc 2.17 startup objects are unmarked); musl has no
-  enforcement; shipped Rust std is not CET-built; cfi add-on is x86-64 Linux, static
-  archives, requires lld and `-flto=thin`, trap mode, generalized pointers.
+  cfi add-on is x86-64 Linux, static archives, requires lld and `-flto=thin`, trap mode,
+  generalized pointers. Amendment 4 replaces the earlier `-z shstk` advice: never recommend
+  `-z shstk`/`-z force-ibt`; recommend `-z cet-report=error` as the qualification gate; say it
+  fails today on glibc 2.17's `crt1.o`, `crti.o`, `crtn.o`, `libc_nonshared.a`; no shadow-stack
+  claim on musl (components still get `endbr64`); Rust stable has no flag, nightly
+  `-Zcf-protection=full` with `-Zbuild-std`. Roadmap: "marked glibc-floor startup objects" and
+  "`endbr64` in musl libc" as open items, not planned work.
 - [ ] **Step 2:** `python3 scripts/source-notices.py`, `python3 scripts/ci-changes.py` as
   `AGENTS.md` describes, `mise run lint`, `mise run test`.
 - [ ] **Step 3:** Commit `docs: control-flow hardening and the cfi add-on`.

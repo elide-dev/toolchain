@@ -188,8 +188,9 @@ Design: [`docs/superpowers/specs/2026-10-05-sanitizer-variants-design.md`](super
 | `lsan` (standalone) | runtime in bundle | — | — |
 | `hwasan` | aarch64 only (kernel needs the tagged-address ABI) | — | — |
 | libFuzzer (`-fsanitize=fuzzer`) | in bundle | — | in bundle |
+| `cfi` (Clang CFI, trap mode, no runtime) | x86_64 only; **add-on required** | x86_64 only; **add-on required** | — |
 
-musl is static-only by design, and ASan/TSan/MSan/LSan need dynamic linking, so on musl only UBSan is offered: sanitize on the gnu triple.
+musl is static-only by design, and ASan/TSan/MSan/LSan need dynamic linking, so on musl only UBSan (and, on x86_64, CFI, which has no runtime) is offered: sanitize on the gnu triple. CFI is described under [Control-flow hardening](#control-flow-hardening).
 
 **Use.** `bin/<triple>-<san>-clang` / `-clang++` are wrappers that add the sanitizer to the triple's normal cfg (and, once installed, the add-on's instrumented sysroot and libc++); `share/elide-toolchain/cmake/<triple>-<san>.cmake` is the matching toolchain file. The helper sets it all up:
 
@@ -202,14 +203,39 @@ elide-toolchain sanitizers            # what is supported and installed
 elide-toolchain doctor --sanitizers   # clean program + known bug through every wrapper
 ```
 
-**Add-ons.** Each release also publishes, for linux-amd64 only (`SANITIZER_VARIANT_CPUS`), one archive per sanitizer, `elide-toolchain-<ver>-linux-amd64-sanitizer-{asan,tsan,msan}.tar.xz` (+ `.sha256`), with libc++/libc++abi and every component instrumented for that sanitizer, a mimalloc forwarding shim, and a sysroot `sysroot/<triple>+<san>/` that layers them over the normal one. Each extracts over the main bundle of the same version, independently of the others: `elide-toolchain addon install sanitizer-msan` (GitHub release, then the R2 mirror; checksum and version checked), the action's `sanitizer:` input, or `tar -xJf <addon> -C <dir containing elide-toolchain/>`. MSan needs its add-on (anything uninstrumented produces false positives), so on linux-arm64 use ASan, TSan or HWASan; ASan/TSan work without one but cannot see inside libc++ and the components. Add-ons are built on pushes to `main` and on releases, not on pull requests; locally, `BUILD_SANITIZER_VARIANTS=yes ./build.sh`.
+**Add-ons.** Each release also publishes, for linux-amd64 only (`SANITIZER_VARIANT_CPUS`), one archive per sanitizer, `elide-toolchain-<ver>-linux-amd64-sanitizer-{asan,tsan,msan}.tar.xz` (+ `.sha256`), with libc++/libc++abi and every component instrumented for that sanitizer, a mimalloc forwarding shim, and a sysroot `sysroot/<triple>+<san>/` that layers them over the normal one. Each extracts over the main bundle of the same version, independently of the others: `elide-toolchain addon install sanitizer-msan` (GitHub release, then the R2 mirror; checksum and version checked), the action's `sanitizer:` input, or `tar -xJf <addon> -C <dir containing elide-toolchain/>`. MSan needs its add-on (anything uninstrumented produces false positives), so on linux-arm64 use ASan, TSan or HWASan; ASan/TSan work without one but cannot see inside libc++ and the components. Add-ons are built on pushes to `main` and on releases, not on pull requests; locally, `BUILD_SANITIZER_VARIANTS=yes ./build.sh`. The same releases publish `…-linux-amd64-sanitizer-cfi.tar.xz` for both x86_64 triples (see [Control-flow hardening](#control-flow-hardening)).
 
 **Caveats.**
 - Sanitizers own `malloc`: do not link the main sysroot's `libmimalloc.a` (it overrides `malloc`) into a sanitized program; the add-ons' `libmimalloc.a` forwards `mi_*` to the sanitized libc allocator. Disable Rust's `mimalloc` global allocator in sanitizer builds.
 - Rust (nightly): one runtime only. `env --sanitizer` uses clang's (`-Zexternal-clangrt`, linked by the wrapper); passing `-fsanitize` to the linker *and* letting rustc link its own runtime fails with duplicate symbols. MSan/TSan need `-Zbuild-std`.
 - GraalVM native-image output cannot be sanitized with ASan/TSan/MSan/LSan (static, uninstrumented image with its own heap and signal handling). Sanitize the JNI/native libraries instead: in test executables on the gnu triple, or loaded by a JVM with `-shared-libsan` and `LD_PRELOAD=$ELIDE_SANITIZER_RUNTIME ASAN_OPTIONS=detect_leaks=0:handle_segv=0:allow_user_segv_handler=1`.
-- ASan/TSan/MSan cannot link `-static`; `env --static --sanitizer` refuses everything but `ubsan`.
+- ASan/TSan/MSan cannot link `-static`; `env --static --sanitizer` refuses everything but `ubsan` and `cfi`.
 - darwin: clang links the sanitizer dylibs with an absolute rpath into the bundle, so sanitized test binaries do not survive moving the bundle.
+
+## Control-flow hardening
+
+Design: [`docs/superpowers/specs/2026-12-11-control-flow-hardening-design.md`](superpowers/specs/2026-12-11-control-flow-hardening-design.md).
+
+**What is compiled in.** Every Linux object this project compiles is built with the control-flow flag for its CPU: `-fcf-protection=full` (Intel CET: `endbr64` landing pads and shadow-stack compatibility, noted as `IBT, SHSTK`) on x86_64, and `-mbranch-protection=standard` (BTI landing pads and PAC return-address signing, noted as `BTI, PAC`) on aarch64. That covers the components (through the cflags profile), libc++/libc++abi/libunwind, compiler-rt (builtins, crt objects, sanitizer runtimes), the allocator libraries, the sanitizer and cfi add-ons, and the shipped LLVM tools. On x86_64, libunwind is built with `LIBUNWIND_ENABLE_CET` (which compiles in its shadow-stack unwinding) and compiler-rt with `COMPILER_RT_ENABLE_CET`. Both schemes are backward compatible: the added instructions are no-ops on CPUs without them. With LLVM 23, `-mbranch-protection=standard` also records Arm GCS in the note; this toolchain makes no claim about GCS. Not marked: glibc's prebuilt files (the CentOS 7 RPMs), musl libc (`libc.a` and its startup objects), and darwin. The shipped LLVM tools are compiled with the flag too, but only the target libraries are checked.
+
+**What is checked.** Stage 95 fails when a shipped object we built lacks the marker: every `.o` and archive member under `sysroot/<triple>/usr/lib`, `lib/<triple>` and `lib/clang/<major>/lib/<triple>` must have the GNU property note, and its bitcode (pure, or the `.llvm.lto` section of a fat object) must carry the module flags LTO turns into that note (`cf-protection-branch`/`cf-protection-return`, `branch-target-enforcement`/`sign-return-address`). Only glibc's and musl libc's own files are exempt. This is checked in CI. Run-time enforcement of CET or BTI is **not** verified: the CI hosts do not enforce it, and enforcement depends on the CPU, kernel, loader and every linked input.
+
+**Your own outputs.** The linker keeps the marker only if every input has it.
+
+- Use lld's `-z cet-report=error` (x86_64) or `-z bti-report=error` (aarch64) as the qualification gate: it fails the link and names each unmarked input. Afterwards, `elide-toolchain check-cf <file>...` checks the note on what you ship (see [check-cf](#use)).
+- With the bundled gnu sysroot that gate fails today on glibc 2.17's startup and support objects (`crt1.o`, `crti.o`, `crtn.o`, `libc_nonshared.a`), which predate CET and BTI. Outputs linked against that sysroot are therefore unmarked. Marked startup objects are an open item, not planned work.
+- `-z shstk` and `-z force-ibt` (or `-z force-bti`) set the mark whatever the inputs say, so the binary claims a protection its inputs may not have. The toolchain never passes them, and they should not be a consumer default.
+- musl targets: the toolchain claims no shadow-stack support. musl's `setjmp`/`longjmp` and loader are not shadow-stack aware and musl libc is unmarked, so a static musl link is unmarked. Components on musl targets are still compiled with `endbr64` landing pads.
+- Rust: stable rustc has no cf-protection flag and the shipped Rust std is not built with one, so Rust objects drop the mark. On nightly, `-Zcf-protection=full` together with `-Zbuild-std` keeps it.
+
+**CFI add-on.** `elide-toolchain-<ver>-linux-amd64-sanitizer-cfi.tar.xz` holds libc++/libc++abi (`lib/<triple>/cfi/`) and every enabled component (`sysroot/<triple>+cfi/`) for both x86_64 triples, compiled with Clang CFI: `-fsanitize=cfi -flto=thin -fvisibility=hidden -fsanitize-cfi-icall-generalize-pointers`, trap mode (a failed check executes `ud2`: SIGILL, no message, no runtime). Its archives are static and pure ThinLTO bitcode, so links need lld and `-flto=thin`; `<triple>-cfi-clang`/`-clang++` and `share/elide-toolchain/cmake/<triple>-cfi.cmake` set that up; musl links are `-static`, as always on musl. Without the add-on the wrappers exit 2: an uninstrumented libc++ fails CFI's virtual-call checks. The allocator archives stay the main bundle's; CFI does not replace `malloc`. CFI is not offered for Rust, darwin or aarch64.
+
+```sh
+elide-toolchain addon install sanitizer-cfi    # or the action's `sanitizer: cfi`
+eval "$(elide-toolchain env --target x86_64-unknown-linux-musl --static --sanitizer cfi)"
+```
+
+Pointer generalization (`-fsanitize-cfi-icall-generalize-pointers`) must match in every translation unit, so build all of your C and C++ with the wrapper. Your own code that is not compiled with CFI is not checked. Per-component exceptions, in order of preference (a fix; a `fun:`/`src:` ignorelist in `src/cfi/<component>.ignorelist.txt`; `-fno-sanitize=cfi-icall` for that component), are listed in [`src/cfi/README.md`](../src/cfi/README.md). Current exceptions: none. CI checks that every add-on archive carries CFI type metadata, that libc++ and every component run a clean workload, and that an indirect-call and a virtual-call canary die with SIGILL while the same sources built without CFI run to completion.
 
 ## Layout
 
@@ -253,7 +279,7 @@ elide-toolchain/
 
 Each release also carries `llvm-c-ffm-<version>.jar` and `llvm-c-ffm-<version>-sources.jar` (+ `.sha256`), a Java FFM binding of `lib/libLLVM-C.so`; see `seam/llvm-c/README.md`.
 
-A sanitizer add-on adds `lib/<triple>/<san>/` (instrumented libc++), `sysroot/<triple>+<san>/`, `include/<triple>/asan/` (asan) and `share/elide-toolchain/sanitizers/{<triple>-<san>.addon.cfg,<san>.addon.json}`.
+A sanitizer add-on adds `lib/<triple>/<san>/` (instrumented libc++), `sysroot/<triple>+<san>/`, `include/<triple>/asan/` (asan) and `share/elide-toolchain/sanitizers/{<triple>-<san>.addon.cfg,<san>.addon.json}`; the cfi add-on has the same shape with `<san>` = `cfi` (no `include/`, and the farm keeps the main bundle's allocator archives).
 
 `manifest.json` records the version, revision, host floors (`glibcFloor`, `march`), per-target libc and march/mtune, component versions, `llvmMajor`, the cflags profile, and `features` (Propeller tool and pin, DeduBB, MemProf runtime targets and backports, shim ABI and per-triple backend, and `fatLto`: the Linux targets whose driver passes `--fat-lto-objects` on `-flto` links, plus the explicit link flag and opt-out; `wasm`: the WebAssembly triples, their builtins archives and `wasm-ld`, with `sysroot` set to `external`).
 

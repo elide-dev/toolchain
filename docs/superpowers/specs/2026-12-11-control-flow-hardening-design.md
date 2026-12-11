@@ -47,9 +47,10 @@ Consequences:
 - The cflags profile reaches components only. Runtimes, builtins, sanitizer runtimes and
   mimalloc take `arch_flags` (`scripts/lib/platform.sh`), so they need the flag separately.
 - The linker keeps a marker only if every input has it. glibc's 2.17 startup objects never
-  will, so a link against the bundled gnu sysroot yields an unmarked output unless the consumer
-  passes `-z shstk`. A link-time `-z cet-report=error` gate would therefore always fail; the
-  check has to scan our own objects instead.
+  will, so a link against the bundled gnu sysroot yields an unmarked output. (`-z shstk` would
+  force the mark regardless of inputs; per amendment 4 it is never passed or recommended, see
+  §4.6.) A link-time `-z cet-report=error` gate on our own fixtures would therefore always fail;
+  the check has to scan our own objects instead.
 - `cflags/` is the `elide-dev/cflags` submodule; `-fcf-protection=full` currently sits in its
   `labs.disabled.txt`. Linux arm64 already has `-mbranch-protection=standard` there.
 
@@ -190,11 +191,28 @@ marker only, never enforcement. Documented in `docs/reference.md`.
 
 ### 4.6 Documentation
 
-`docs/reference.md` gains "Control-flow hardening": what is compiled in per triple; that gnu
-links need `-z shstk` because of the 2.17 startup objects; that musl has no enforcement; that
-the shipped Rust std is not CET-built and `-Zbuild-std` is the route; CFI add-on usage and its
-exceptions list. It states that markers and CFI traps are verified in CI and that run-time CET
-and BTI enforcement is not. `docs/roadmap.md` records arm64e, GCS and aarch64 CFI as not planned.
+`docs/reference.md` gains "Control-flow hardening": what is compiled in per triple; CFI add-on
+usage and its exceptions list; `check-cf`. It states that markers and CFI traps are verified in
+CI and that run-time CET and BTI enforcement is not. On consumers' own outputs (amendment 4) it
+says:
+
+- lld's `-z cet-report=error` (aarch64: `-z bti-report=error`) is the recommended qualification
+  gate, and it names unmarked inputs;
+- with the bundled gnu sysroot that gate currently fails on glibc 2.17's startup objects
+  (`crt1.o`, `crti.o`, `crtn.o`, `libc_nonshared.a`), so outputs linked against that sysroot are
+  unmarked today; marked startup objects are an open follow-up;
+- `-z shstk` / `-z force-ibt` force the mark regardless of inputs, making the binary claim a
+  protection its inputs may not have; the toolchain never passes them and consumers should not
+  use them as a default;
+- the toolchain claims no shadow-stack support on musl targets (musl's `setjmp`/`longjmp` and
+  loader are not shadow-stack aware), though musl-target components are still compiled with
+  `endbr64` landing pads;
+- Rust: stable has no cf-protection flag; on nightly, `-Zcf-protection=full` with `-Zbuild-std`;
+  without that, Rust objects drop the mark.
+
+`docs/roadmap.md` records arm64e, GCS and aarch64 CFI as not planned, and "marked glibc-floor
+startup objects" and "`endbr64` in musl libc (C and hand-written assembly)" as open items, not
+planned work.
 
 ## 5. Risks
 
