@@ -76,6 +76,11 @@ assert_eq "$(arch_flags arm64-apple-darwin)" ""
   `lib/sanitizers.sh`, `lib/flags.sh`) and confirm none is a musl **libc** compile: stage 35's
   `cflags`/`cflags_ldso` for the musl rebuild must not gain the flag (spec §4.1); strip it
   there with a local variable if `arch_flags` feeds them, and add a comment saying why.
+- [ ] **Step 3b (amendment 1):** add `runtime_cet_cmake_args TRIPLE` (platform.sh):
+  `-DLIBUNWIND_ENABLE_CET=ON -DCOMPILER_RT_ENABLE_CET=ON` on x86_64 Linux, empty elsewhere; pass
+  it from stage 30's `runtimes_common_args` and `san_runtimes_base_args` (stages 31 and 60).
+  Never `LIBUNWIND_ENABLE_GCS`. Unit tests: both options on x86_64 gnu/musl, none on aarch64
+  and darwin, present in stage 30's and the variants' runtimes args.
 - [ ] **Step 4:** `tests/run.sh` passes (fix any existing test that pinned the old
   `arch_flags` output).
 - [ ] **Step 5:** Commit `build: compile runtimes with CET/BTI markers`.

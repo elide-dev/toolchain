@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 # shellcheck shell=bash
 # Flags for target code: cflags profile + cflags.local overlay, filtered for the triple's
-# floors, followed by -march/-mtune (last one wins). Toolchain-layer builds (libc, runtimes,
-# LLVM, mimalloc) use their own flags and do not call these.
+# floors, followed by arch_flags: -march/-mtune (last one wins) and the CET/BTI marker flag.
+# Toolchain-layer builds (libc, runtimes, LLVM, mimalloc) use their own flags and do not call these.
 
 read_flag_file() {
   local f="$1"

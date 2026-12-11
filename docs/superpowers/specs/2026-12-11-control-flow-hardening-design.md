@@ -84,6 +84,16 @@ New `hardening_flags TRIPLE` in `scripts/lib/platform.sh`:
 libc (stage 21, and the musl build inside stage 35) is deliberately left alone: its assembly
 has no landing pads and its loader never enables the features.
 
+The flag alone does not make the runtimes shadow-stack aware. libunwind compiles its
+shadow-stack unwinding only when both `__CET__` and `__SHSTK__` are defined
+(`libunwind/src/shadow_stack_unwind.h`), which its `LIBUNWIND_ENABLE_CET` option provides
+(`-fcf-protection=full -mshstk`). `COMPILER_RT_ENABLE_CET` marks compiler-rt's builtins and crt
+objects. New `runtime_cet_cmake_args TRIPLE` (`scripts/lib/platform.sh`) emits
+`-DLIBUNWIND_ENABLE_CET=ON -DCOMPILER_RT_ENABLE_CET=ON` for x86_64 Linux and nothing elsewhere;
+stage 30's `runtimes_common_args` and the stage-31/60 `san_runtimes_base_args` pass it, so the
+stage-60 variant libc++ build (which builds libunwind but never ships it) matches stage 30.
+`LIBUNWIND_ENABLE_GCS` stays off (Arm GCS is a non-goal).
+
 ### 4.2 Component flags
 
 `elide-dev/cflags`: move `-fcf-protection=full` from `labs.disabled.txt` to `linux-amd64.txt`
@@ -171,7 +181,9 @@ and BTI enforcement is not. `docs/roadmap.md` records arm64e, GCS and aarch64 CF
 
 ## 5. Risks
 
-- libunwind built with `-fcf-protection` compiles in its shadow-stack unwinding path. The
+- `-fcf-protection=full` alone does not enable libunwind's shadow-stack unwinding: it needs
+  `__CET__` and `__SHSTK__`, which `LIBUNWIND_ENABLE_CET=ON` supplies (§4.1). With it, libunwind
+  compiles in the shadow-stack pop path (`incssp`, a no-op where shadow stacks are off). The
   existing C++ smoke and exception fixtures must still pass on CI hosts without CET.
 - OpenSSL and sqlite function-pointer casts may trip `cfi-icall` even with generalized
   pointers (§4.4 exceptions).

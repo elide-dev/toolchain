@@ -64,6 +64,12 @@ common="$(STAGE1_DIR=/s1; source "$ROOT_DIR/scripts/stages/30-runtimes.sh"; runt
 while IFS= read -r opt; do
   assert_contains "$common" "$opt" "san_runtimes_base_args matches stage 30: $opt"
 done < <(STAGE1_DIR=/s1 san_runtimes_base_args $G)
+# CET-aware libunwind and compiler-rt in stage 30 and in the stage-31/60 runtimes builds (x86_64 only).
+for o in -DLIBUNWIND_ENABLE_CET=ON -DCOMPILER_RT_ENABLE_CET=ON; do
+  assert_contains "$common" "$o" "stage 30 passes $o"
+  assert_contains "$(STAGE1_DIR=/s1 san_runtimes_base_args $M)" "$o" "stages 31/60 pass $o"
+  assert_not_contains "$(STAGE1_DIR=/s1 san_runtimes_base_args aarch64-unknown-linux-gnu)" "$o" "no $o on aarch64"
+done
 for f in "$ROOT_DIR"/scripts/stages/31-sanitizer-runtimes.sh "$ROOT_DIR"/scripts/stages/60-sanitizer-addons.sh; do
   # shellcheck disable=SC2016 # literal source text
   assert_contains "$(cat "$f")" 'apply_patches llvm "$ROOT_DIR/llvm"' "${f##*/} builds from the patched llvm tree"
