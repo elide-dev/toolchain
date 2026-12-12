@@ -737,7 +737,7 @@ run_all_checks() {
     check_werror "$root" "$t"
     check_components "$root" "$t"
     check_bitcode "$root" "$t"
-    if [ "$(triple_os "$t")" = linux ]; then check_cf_markers "$root" "$t"; fi
+    if [ "$(triple_os "$t")" = linux ]; then check_cf_markers "$root" "$t"; check_cfi_frontend "$root" "$t"; fi
     check_rust "$root" "$t"
     if [ "$(triple_os "$t")" = linux ]; then check_fat_lto "$root" "$t"; fi
     if [ "$(triple_libc "$t")" = gnu ]; then

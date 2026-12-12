@@ -189,3 +189,20 @@ check_cf_markers() {
   printf '%s\n' "$bad" | sed "s/^/      unmarked ($name): /" >&2
   fail "$name" "$count object(s) without the ${want// /, } marker, first $(( count < 5 ? count : 5 )): $(printf '%s\n' "$bad" | head -5 | paste -sd ';' - | sed 's/;/; /g')"
 }
+
+# check_cfi_frontend ROOT TRIPLE — the main bundle's clang compiles with -fsanitize=cfi for a Linux
+# TRIPLE (issue #73: without lib/clang/<major>/share/cfi_ignorelist.txt the driver refuses every
+# cfi scheme). Compile only: a checked link and run need the cfi add-on (check_cfi_canaries).
+check_cfi_frontend() {
+  local root="$1" t="$2" name="cfi front-end $2" tmp err
+  [ "$(triple_os "$t")" = linux ] || return 0
+  tmp="$(mktemp -d)"
+  printf 'int f(int x){return x;} int (*p)(int)=f; int g(void){return p(1);}\n' > "$tmp/icall.c"
+  if err="$("$root/bin/$t-clang" -fsanitize=cfi -flto=thin -fvisibility=hidden -O2 -c "$tmp/icall.c" -o "$tmp/icall.o" 2>&1)" \
+      && [ -s "$tmp/icall.o" ]; then
+    pass "$name"
+  else
+    fail "$name" "$(printf '%s\n' "$err" | head -3 | paste -sd ' ' -)"
+  fi
+  rm -rf "$tmp"
+}

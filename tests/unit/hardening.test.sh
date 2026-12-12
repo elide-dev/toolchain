@@ -228,7 +228,28 @@ checks="$(cat "$ROOT_DIR/scripts/verify/checks.sh")"
 assert_contains "$checks" 'source "$ROOT_DIR/scripts/verify/hardening.sh"'
 # shellcheck disable=SC2016 # literal source text
 assert_contains "$checks" 'check_bitcode "$root" "$t"
-    if [ "$(triple_os "$t")" = linux ]; then check_cf_markers "$root" "$t"; fi'
+    if [ "$(triple_os "$t")" = linux ]; then check_cf_markers "$root" "$t"; check_cfi_frontend "$root" "$t"; fi'
+
+# --- check_cfi_frontend: the main bundle's clang compiles -fsanitize=cfi (issue #73) -------------
+F="$T/fe"; G=x86_64-unknown-linux-gnu
+mkdir -p "$F/ok/bin" "$F/bad/bin"
+# A clang that needs the cfi flags, an input and -o, and writes the object.
+cat > "$F/ok/bin/$G-clang" <<'SH'
+#!/usr/bin/env bash
+case " $* " in *" -fsanitize=cfi -flto=thin -fvisibility=hidden "*) ;; *) echo "missing cfi flags: $*" >&2; exit 1 ;; esac
+out=""; while [ $# -gt 0 ]; do if [ "$1" = -o ]; then out="$2"; fi; shift; done
+echo bitcode > "$out"
+SH
+cat > "$F/bad/bin/$G-clang" <<'SH'
+#!/usr/bin/env bash
+echo "clang: error: missing sanitizer ignorelist: '/x/lib/clang/23/share/cfi_ignorelist.txt'" >&2; exit 1
+SH
+chmod +x "$F/ok/bin/$G-clang" "$F/bad/bin/$G-clang"
+VERIFY_FAILURES=0
+assert_eq "$(check_cfi_frontend "$F/ok" $G)" "ok    cfi front-end $G"
+assert_eq "$(check_cfi_frontend "$F/bad" $G)" \
+  "FAIL  cfi front-end $G: clang: error: missing sanitizer ignorelist: '/x/lib/clang/23/share/cfi_ignorelist.txt'"
+assert_eq "$(check_cfi_frontend "$F/bad" arm64-apple-darwin)" "" "Linux only"
 
 rm -rf "$T"
 finish
