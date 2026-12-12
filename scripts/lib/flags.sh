@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 # shellcheck shell=bash
 # Flags for target code: cflags profile + cflags.local overlay, filtered for the triple's
-# floors, followed by -march/-mtune (last one wins). Toolchain-layer builds (libc, runtimes,
-# LLVM, mimalloc) use their own flags and do not call these.
+# floors, followed by arch_flags: -march/-mtune (last one wins) and the CET/BTI marker flag.
+# Toolchain-layer builds (libc, runtimes, LLVM, mimalloc) use their own flags and do not call these.
 
 read_flag_file() {
   local f="$1"
@@ -47,9 +47,9 @@ target_cflags() {
   arch="$(cpu_to_arch "$(triple_cpu "$t")")"
   # sanitizer_layer_flags (scripts/lib/sanitizers.sh) is empty unless stage 60 sets SANITIZER_LAYER.
   # shellcheck disable=SC2046
-  printf '%s%s %s\n' "$(sanitizer_layer_flags "$t")" \
+  printf '%s%s %s%s\n' "$(sanitizer_layer_flags "$t")" \
     "$(drop_pie_codegen $(filter_flags_for_triple "$t" $(profile_flags "$os" "$arch")))" \
-    "$(arch_flags "$t") -g"
+    "$(arch_flags "$t") -g" "$(sanitizer_layer_tail_flags "$t")"
 }
 
 # drop_pie_codegen FLAG... — components are libraries that consumers link into shared objects

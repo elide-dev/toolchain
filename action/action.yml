@@ -18,7 +18,7 @@ inputs:
     description: "Override bundle arch (amd64|arm64); defaults to the runner"
     required: false
   sanitizer:
-    description: "Optional sanitizer (asan|tsan|msan|ubsan|lsan|hwasan; requires target). Exports the sanitizer front-ends; on Linux, asan/tsan/msan also fetch, verify and extract that sanitizer's add-on archive"
+    description: "Optional sanitizer (asan|tsan|msan|ubsan|lsan|hwasan|cfi; requires target). Exports the sanitizer front-ends; on Linux, asan/tsan/msan/cfi also fetch, verify and extract that sanitizer's add-on archive (required for msan and cfi; cfi is x86_64 Linux only)"
     required: false
   archive:
     description: "Install from a local .tar.xz instead of downloading (testing)"

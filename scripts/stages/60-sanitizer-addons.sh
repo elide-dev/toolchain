@@ -1,11 +1,12 @@
 # Copyright the Elide Toolchain contributors.
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 # shellcheck shell=bash
-# Stage 60: sanitizer add-ons for the gnu triples (spec 2026-10-05 §4.2, §6.4). Per sanitizer:
-# instrumented libc++/libc++abi (never libunwind), every enabled component rebuilt by its normal
-# recipe with the sanitizer layer, a mimalloc forwarding shim, an instrumented libelidealloc-shim
-# (forward backend), and a relative-symlink farm sysroot sysroot/<T>+<san>/ holding the
-# instrumented archives. Off unless BUILD_SANITIZER_VARIANTS=yes.
+# Stage 60: sanitizer add-ons for the gnu triples (spec 2026-10-05 §4.2, §6.4), and the cfi add-on
+# for x86_64 gnu and musl (spec 2026-12-11 §4.4). Per add-on: instrumented libc++/libc++abi (never
+# libunwind), every enabled component rebuilt by its normal recipe with the layer, and a
+# relative-symlink farm sysroot sysroot/<T>+<san>/ holding the instrumented archives. The sanitizers
+# also get a mimalloc forwarding shim and an instrumented libelidealloc-shim (forward backend);
+# cfi keeps the base allocator archives. Off unless BUILD_SANITIZER_VARIANTS=yes.
 
 stage_applies() { [ "$HOST_OS" = linux ]; }
 
@@ -21,8 +22,10 @@ stage_main() {
       [ -f "$(san_cfg_dir "$BUNDLE_DIR")/$t-$s.cfg" ] || die "missing $s runtime cfg for $t; run 31-sanitizer-runtimes and 40-llvm-stage2"
       build_variant_cxx "$t" "$s"
       build_variant_components "$t" "$s"
-      build_mimalloc_shim "$t" "$s"
-      build_variant_elidealloc_shim "$t" "$s"
+      if variant_uses_alloc_shim "$s"; then
+        build_mimalloc_shim "$t" "$s"
+        build_variant_elidealloc_shim "$t" "$s"
+      fi
       assemble_variant_sysroot "$t" "$s"
       install_sanitizer_addon_frontends "$BUNDLE_DIR" "$t" "$s"
     done
@@ -36,13 +39,13 @@ remove_stale_addons() {
   local t s sd
   sd="$(san_cfg_dir "$BUNDLE_DIR")"
   for t in $ALL_TARGETS; do
-    for s in $SANITIZER_VARIANTS; do
+    for s in $(variant_names); do
       case " $(triple_variants "$t") " in *" $s "*) continue ;; esac
       rm -rf "${BUNDLE_DIR:?}/lib/$t/$s" "$BUNDLE_DIR/sysroot/$t+$s" "$sd/$t-$s.addon.cfg"
       if [ "$s" = asan ]; then rm -rf "${BUNDLE_DIR:?}/include/$t/asan"; fi
     done
   done
-  for s in $SANITIZER_VARIANTS; do
+  for s in $(variant_names); do
     case " $(all_variants) " in *" $s "*) ;; *) rm -f "$sd/$s.addon.json" ;; esac
   done
 }
@@ -50,16 +53,15 @@ remove_stale_addons() {
 variant_dir() { printf '%s/variants/%s/%s\n' "$BUILD_DIR" "$2" "$1"; }   # TRIPLE SAN
 
 build_variant_cxx() {
-  local t="$1" s="$2" b inst args=() cxx=()
+  local t="$1" s="$2" b inst args=() cxx=() var=()
   b="$(variant_dir "$t" "$s")/cxx"; inst="$(variant_dir "$t" "$s")/cxx-install"
   mapfile -t args < <(san_runtimes_base_args "$t")
   mapfile -t cxx < <(san_cxx_args "$t")
+  mapfile -t var < <(variant_cxx_args "$t" "$s")
   fresh_dir "$b"; rm -rf "$inst"
-  cmake -S "$ROOT_DIR/llvm/runtimes" -B "$b" "${args[@]}" "${cxx[@]}" \
-    -DCMAKE_CXX_FLAGS="--no-default-config $(arch_flags "$t")" \
+  cmake -S "$ROOT_DIR/llvm/runtimes" -B "$b" "${args[@]}" "${cxx[@]}" "${var[@]}" \
     -DCMAKE_INSTALL_PREFIX="$inst" \
-    -DLLVM_ENABLE_RUNTIMES="libunwind;libcxxabi;libcxx" \
-    -DLLVM_USE_SANITIZER="$(san_cmake "$s")"
+    -DLLVM_ENABLE_RUNTIMES="libunwind;libcxxabi;libcxx"
   cmake --build "$b" -j "$JOBS"
   cmake --install "$b"
   rm -rf "${BUNDLE_DIR:?}/lib/$t/$s"; mkdir -p "$BUNDLE_DIR/lib/$t/$s"
@@ -82,6 +84,8 @@ build_variant_components() {
     for c in "${COMPONENTS[@]}"; do
       component_enabled "$c" || continue
       log "component $c -> $t ($s)"
+      # sanitizer_layer_tail_flags reads it: the component's cfi ignorelist, if any (src/cfi/).
+      export CFI_COMPONENT="$c"
       "$(component_fn "$c")" "$t" "$prefix"
     done
   )

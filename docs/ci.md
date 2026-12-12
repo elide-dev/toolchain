@@ -32,7 +32,8 @@ Do not change this to `pull_request_target` plus a PR checkout. Same-repository
 write access is therefore a trust boundary; persistent runners need operational
 isolation and routine rebuilding, especially for releases.
 
-Main and release builds include sanitizer add-ons; PR builds omit them. Releases
+Main and release builds include the sanitizer add-ons (asan, tsan, msan) and the cfi
+add-on; PR builds omit them. Releases
 also run fast checks before building, and require action E2E success before
 publication. Superseded PR runs are cancelled; main runs are not.
 

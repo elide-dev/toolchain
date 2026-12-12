@@ -180,6 +180,7 @@ run_sanitizer_addon_checks() { # ROOT (the extracted, already verified main bund
     tar -C "$tree" -xJf "$archive"
     for t in $ALL_TARGETS; do
       case " $(triple_variants "$t") " in *" $s "*) ;; *) continue ;; esac
+      if san_is_cfi "$s"; then run_cfi_addon_checks "$tree/$TOOLCHAIN_NAME" "$t"; continue; fi
       check_addon_layout "$tree/$TOOLCHAIN_NAME" "$t" "$s"
       check_sqlite_authorizer "$tree/$TOOLCHAIN_NAME" "$t+$s"
       check_sanitizer_trips "$tree/$TOOLCHAIN_NAME" "$t" "$s" "add-on"
@@ -196,6 +197,49 @@ run_sanitizer_addon_checks() { # ROOT (the extracted, already verified main bund
   done
 }
 
+# run_cfi_addon_checks ROOT TRIPLE — the cfi add-on (spec 2026-12-11 §4.4): layout, authorizer,
+# clean runs, CMake, bitcode (pure ThinLTO here) and control-flow markers, the trap canaries and
+# the helper. No sanitizer trip, mimalloc, elidealloc, Rust or ELIDE_SANITIZER_RUNTIME checks: cfi
+# has no runtime and keeps the base allocator archives.
+run_cfi_addon_checks() {
+  local root="$1" t="$2"
+  check_addon_layout "$root" "$t" cfi
+  check_sqlite_authorizer "$root" "$t+cfi"
+  check_addon_clean "$root" "$t" cfi
+  check_addon_cmake "$root" "$t" cfi
+  check_addon_bitcode "$root" "$t" cfi
+  check_cf_markers "$root" "$t" cfi
+  check_cfi_canaries "$root" "$t"
+  check_addon_env "$root" "$t" cfi
+}
+
+# check_cfi_canaries ROOT TRIPLE — each canary built by <T>-cfi-clang[++] -O1 dies with SIGILL (exit
+# 132) before printing "reached"; the negative control builds the same sources with the plain
+# <T>-clang[++] -O1 and both print "reached" and exit 0, so a trap means CFI, not a broken canary.
+check_cfi_canaries() {
+  local root="$1" t="$2" tmp static=() k src drv rc out ctl=""
+  tmp="$(mktemp -d)"
+  if [ "$(triple_libc "$t")" = musl ]; then static=(-static); fi
+  for k in icall vcall; do
+    if [ "$k" = icall ]; then src="$SAN_FIXTURES/cfi-icall.c"; drv=clang; else src="$SAN_FIXTURES/cfi-vcall.cpp"; drv=clang++; fi
+    if ! "$root/bin/$t-cfi-$drv" -O1 "${static[@]}" "$src" -o "$tmp/$k" 2>"$tmp/$k.err"; then
+      fail "cfi canary $k $t" "build: $(head -3 "$tmp/$k.err")"
+    else
+      out="$("$tmp/$k" 2>/dev/null)"; rc=$?
+      if [ "$rc" -eq 132 ] && [[ "$out" != *reached* ]]; then pass "cfi canary $k $t"
+      else fail "cfi canary $k $t" "exit $rc (want 132, SIGILL), stdout [${out:0:80}]"; fi
+    fi
+    if ! "$root/bin/$t-$drv" -O1 "${static[@]}" "$src" -o "$tmp/$k-plain" 2>"$tmp/$k-plain.err"; then
+      ctl="${ctl}$k build: $(head -1 "$tmp/$k-plain.err"); "
+    else
+      out="$("$tmp/$k-plain" 2>/dev/null)"; rc=$?
+      if [ "$rc" -ne 0 ] || [[ "$out" != *reached* ]]; then ctl="${ctl}$k: exit $rc, stdout [${out:0:80}]; "; fi
+    fi
+  done
+  if [ -z "$ctl" ]; then pass "cfi negative control $t"; else fail "cfi negative control $t" "$ctl"; fi
+  rm -rf "$tmp"
+}
+
 # check_addon_archive ARCHIVE MAIN_LIST SAN — one elide-toolchain/ root and no entry shared with the
 # main archive: extraction never overwrites a main-bundle file, so add-ons are independent.
 check_addon_archive() {
@@ -208,16 +252,25 @@ check_addon_archive() {
 
 # check_addon_layout ROOT TRIPLE SAN — instrumented archives, no libunwind, sound farm, metadata.
 check_addon_layout() {
-  local root="$1" t="$2" s="$3" farm d f bad="" sym name="sanitizer add-on $3 layout $2"
-  farm="$root/sysroot/$t+$s"; d="$root/lib/$t/$s"; sym="$(san_symbol "$s")"
+  local root="$1" t="$2" s="$3" farm d f bad="" name="sanitizer add-on $3 layout $2"
+  farm="$root/sysroot/$t+$s"; d="$root/lib/$t/$s"
   [ -d "$farm/usr/lib" ] || { fail "$name" "no $farm"; return; }
   [ ! -e "$d/libunwind.a" ] || bad="${bad}instrumented libunwind.a shipped; "
-  for f in "$d"/libc++.a "$d"/libc++abi.a; do
+  # cfi: every variant libc++ archive (spec 2026-12-11 §4.4); sanitizers: libc++ and libc++abi.
+  local cxx=("$d"/libc++.a "$d"/libc++abi.a)
+  if san_is_cfi "$s"; then cxx+=("$d"/libc++experimental.a); fi
+  for f in "${cxx[@]}"; do
     [ -f "$f" ] || { bad="${bad}missing ${f##*/}; "; continue; }
-    "$root/bin/llvm-nm" "$f" 2>/dev/null | grep -c "$sym" >/dev/null || bad="${bad}${f##*/} not instrumented; "
+    addon_archive_instrumented "$root" "$s" "$f" || bad="${bad}${f##*/} not instrumented; "
   done
+  if san_is_cfi "$s"; then
+    # cfi keeps the base allocator archives: links into the base sysroot, never real files.
+    for f in libmimalloc.a libelidealloc-shim.a; do
+      if [ -e "$root/sysroot/$t/usr/lib/$f" ] && [ ! -L "$farm/usr/lib/$f" ]; then bad="${bad}$f is not the base archive; "; fi
+    done
+  fi
   while IFS= read -r f; do
-    "$root/bin/llvm-nm" "$f" 2>/dev/null | grep -c "$sym" >/dev/null || bad="${bad}${f#"$farm"/} not instrumented; "
+    addon_archive_instrumented "$root" "$s" "$f" || bad="${bad}${f#"$farm"/} not instrumented; "
     if [ -e "${f%.a}.so" ] || [ -L "${f%.a}.so" ]; then bad="${bad}${f#"$farm"/}: .so beside replaced .a; "; fi
   done < <(find "$farm/usr/lib" -maxdepth 1 -name '*.a' -type f)
   if [ -n "$(find -L "$farm" -maxdepth 3 -type l 2>/dev/null | head -1)" ]; then bad="${bad}dangling farm symlinks; "; fi
@@ -232,29 +285,56 @@ check_addon_layout() {
   if [ -z "$bad" ]; then pass "$name"; else fail "$name" "$bad"; fi
 }
 
+# addon_archive_instrumented ROOT SAN ARCHIVE — sanitizers: a member references the runtime
+# (san_symbol); cfi: a member's bitcode carries CFI type metadata (cfi_archive_typed).
+addon_archive_instrumented() {
+  if san_is_cfi "$2"; then cfi_archive_typed "$1/bin" "$3"; return; fi
+  "$1/bin/llvm-nm" "$3" 2>/dev/null | grep -c "$(san_symbol "$2")" >/dev/null
+}
+
 # check_addon_clean ROOT TRIPLE SAN — the false-positive check: libc++ and every enabled component
 # through the wrapper, with and without -flto=thin, must run without a report.
 check_addon_clean() {
-  local root="$1" t="$2" s="$3" tmp c link defs=() libs=() more=() lto name
+  local root="$1" t="$2" s="$3" tmp c link defs=() libs=() more=() static=() lto name p rc trap=""
   for c in $(enabled_components); do
     link="$(component_link "$c")"; [ -n "$link" ] || continue
     defs+=("-D${link%%|*}"); read -r -a more <<< "${link#*|}"; libs+=("${more[@]}")
     if [ "$c" = brotli ]; then libs+=(-lbrotlienc); fi
   done
   defs+=(-DHAVE_MIMALLOC); libs+=(-lmimalloc)
+  if [ "$(triple_libc "$t")" = musl ]; then static=(-static); fi   # no musl loader on the host
   tmp="$(mktemp -d)"
   for lto in "" -flto=thin; do
     name="sanitizer add-on $s clean $t${lto:+ (thinlto)}"
+    trap=""
     # shellcheck disable=SC2086
-    if "$root/bin/$t-$s-clang++" -g $lto "$SAN_FIXTURES/clean.cpp" -o "$tmp/cxx" 2>"$tmp/err" \
-       && "$root/bin/$t-$s-clang++" -g $lto "${defs[@]}" -x c "$SAN_FIXTURES/workload.c" -x none \
-            "${libs[@]}" -lpthread -o "$tmp/w" 2>>"$tmp/err" \
-       && "$root/bin/$t-$s-clang" -g $lto "$SAN_FIXTURES/mimalloc-api.c" -lmimalloc -o "$tmp/mi" 2>>"$tmp/err" \
-       && "$tmp/cxx" >"$tmp/log" 2>&1 && "$tmp/w" >>"$tmp/log" 2>&1 && "$tmp/mi" >>"$tmp/log" 2>&1 \
-       && ! grep -qE 'Sanitizer|runtime error' "$tmp/log"; then
-      pass "$name"
+    if "$root/bin/$t-$s-clang++" -g $lto "${static[@]}" "$SAN_FIXTURES/clean.cpp" -o "$tmp/cxx" 2>"$tmp/err" \
+       && "$root/bin/$t-$s-clang++" -g $lto "${static[@]}" "${defs[@]}" -x c "$SAN_FIXTURES/workload.c" -x none \
+            "${libs[@]}" -lpthread -o "$tmp/w" 2>>"$tmp/err"; then
+      : > "$tmp/log"
+      for p in cxx w; do
+        "$tmp/$p" >>"$tmp/log" 2>&1; rc=$?
+        if [ "$rc" -ne 0 ]; then
+          # cfi traps with ud2: SIGILL, exit 132, and no report text.
+          if san_is_cfi "$s" && [ "$rc" -eq 132 ]; then trap="${trap}CFI trap in $p; "; else trap="${trap}$p exited $rc; "; fi
+        fi
+      done
+      # The mimalloc API run is for the allocator shim, which cfi does not have.
+      if ! san_is_cfi "$s"; then
+        # shellcheck disable=SC2086
+        if "$root/bin/$t-$s-clang" -g $lto "$SAN_FIXTURES/mimalloc-api.c" -lmimalloc -o "$tmp/mi" 2>>"$tmp/err"; then
+          "$tmp/mi" >>"$tmp/log" 2>&1 || trap="${trap}mi exited $?; "
+        else
+          trap="${trap}mimalloc-api build failed; "
+        fi
+      fi
+      if [ -z "$trap" ] && ! grep -qE 'Sanitizer|runtime error' "$tmp/log"; then
+        pass "$name"
+      else
+        fail "$name" "$trap$(grep -m3 -hE 'error|Sanitizer|MISMATCH' "$tmp/err" "$tmp/log" 2>/dev/null | head -3)"
+      fi
     else
-      fail "$name" "$(grep -m3 -hE 'error|Sanitizer|MISMATCH' "$tmp/err" "$tmp/log" 2>/dev/null | head -3)"
+      fail "$name" "$(grep -m3 -hE 'error|Sanitizer|MISMATCH' "$tmp/err" 2>/dev/null | head -3)"
     fi
   done
   rm -rf "$tmp"
@@ -262,9 +342,10 @@ check_addon_clean() {
 
 # check_addon_cmake ROOT TRIPLE SAN — find_package/find_library resolve the add-on sysroot.
 check_addon_cmake() {
-  local root="$1" t="$2" s="$3" tmp out name="sanitizer add-on $3 cmake $2"
+  local root="$1" t="$2" s="$3" tmp out static=() name="sanitizer add-on $3 cmake $2"
+  if [ "$(triple_libc "$t")" = musl ]; then static=(-DCMAKE_EXE_LINKER_FLAGS=-static); fi
   tmp="$(mktemp -d)"
-  if out="$(cmake -S "$SAN_FIXTURES/cmake" -B "$tmp/b" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  if out="$(cmake -S "$SAN_FIXTURES/cmake" -B "$tmp/b" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo "${static[@]}" \
               -DCMAKE_TOOLCHAIN_FILE="$root/share/elide-toolchain/cmake/$t-$s.cmake" 2>&1)" \
      && grep -q "ELIDE_ZLIB=.*/sysroot/$t+$s/usr/lib/libz.a" <<< "$out" \
      && grep -q "ELIDE_ZSTD=.*/sysroot/$t+$s/usr/lib/libzstd.a" <<< "$out" \
@@ -284,7 +365,9 @@ check_addon_bitcode() {
   mkdir -p "$view/sysroot" "$view/lib/$t"
   ln -s "$root/bin" "$view/bin"
   ln -s "$root/sysroot/$t+$s" "$view/sysroot/$t"
-  check_bitcode "$view" "$t" > "$view.out"
+  # cfi archives are pure ThinLTO bitcode by design (spec 2026-12-11 §4.4): no fat objects.
+  if san_is_cfi "$s"; then BITCODE_ALLOW_PURE=yes check_bitcode "$view" "$t" > "$view.out"
+  else check_bitcode "$view" "$t" > "$view.out"; fi
   sed "s/bitcode $t/sanitizer add-on $s bitcode $t/" "$view.out"
   rm -f "$view.out"
   rm -rf "$view"

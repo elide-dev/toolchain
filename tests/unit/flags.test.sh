@@ -24,6 +24,16 @@ assert_contains "$(target_ldflags x86_64-unknown-linux-gnu)" "-Wl,--build-id=sha
 assert_contains "$(target_ldflags aarch64-unknown-linux-musl)" "-Wl,--build-id=sha1" "musl shared peers have identities"
 assert_not_contains "$(target_ldflags arm64-apple-darwin)" "--build-id" "ELF option never reaches Darwin"
 
+# Control-flow markers: CET comes from the shared cflags profile (and arch_flags), BTI/PAC from the
+# arm64 profile; darwin gets neither from arch_flags.
+assert_contains " $(profile_flags linux amd64) " " -fcf-protection=full " "cflags linux-amd64 profile enables CET"
+assert_not_contains "$(read_flag_file "$ROOT_DIR/cflags/labs.disabled.txt")" "-fcf-protection" "CET is no longer parked"
+assert_contains "$gnu" "-fcf-protection=full" "gnu components are CET-marked"
+assert_contains "$musl" "-fcf-protection=full" "musl components are CET-marked"
+assert_contains "$(target_cflags aarch64-unknown-linux-gnu)" "-mbranch-protection=standard" "arm64 components get BTI/PAC"
+assert_not_contains "$(target_cflags aarch64-unknown-linux-gnu)" "-fcf-protection" "no CET flag on arm64"
+assert_not_contains "$(target_cflags arm64-apple-darwin)" "cf-protection" "darwin gets no CET flag"
+
 darwin="$(target_cflags arm64-apple-darwin)"
 assert_contains "$darwin" "-mcpu=apple-m1" "darwin uses the profile's cpu flag"
 assert_not_contains "$darwin" "-march=x86-64" "no linux arch override on darwin"
