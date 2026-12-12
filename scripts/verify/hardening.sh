@@ -182,6 +182,6 @@ check_cf_markers() {
   if [ -z "$bad" ]; then pass "$name"; return; fi
   count="$(printf '%s\n' "$bad" | wc -l | tr -d ' ')"
   # The summary names five; the full list goes to the stage log (and the build-logs artifact).
-  printf '%s\n' "$bad" | sed "s/^/      unmarked ($name): /"
+  printf '%s\n' "$bad" | sed "s/^/      unmarked ($name): /" >&2
   fail "$name" "$count object(s) without the ${want// /, } marker, first $(( count < 5 ? count : 5 )): $(printf '%s\n' "$bad" | head -5 | paste -sd ';' - | sed 's/;/; /g')"
 }
