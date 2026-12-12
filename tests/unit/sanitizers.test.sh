@@ -215,7 +215,9 @@ ROOT_DIR="$T/fake-src" install_cfi_ignorelist "$T/res"
 assert_eq "$(cat "$T/res/lib/clang/$LLVM_MAJOR/share/cfi_ignorelist.txt")" "[cfi-unrelated-cast]"
 # shellcheck disable=SC2016 # literal source text
 assert_contains "$(sed -n '/^stage_main()/,/^}/p' "$ROOT_DIR/scripts/stages/31-sanitizer-runtimes.sh")" \
-  'if any_cfi_triple; then install_cfi_ignorelist "$STAGE1_DIR"; install_cfi_ignorelist "$BUNDLE_DIR"; fi'
+  '  install_cfi_ignorelist "$STAGE1_DIR"; install_cfi_ignorelist "$BUNDLE_DIR"'
+# ...unconditionally: bundles without a cfi add-on (aarch64) need the ignorelist too (issue #73)
+assert_not_contains "$(sed -n '/^stage_main()/,/^}/p' "$ROOT_DIR/scripts/stages/31-sanitizer-runtimes.sh")" "any_cfi_triple"
 # cfi_archive_typed: some member's IR has !type metadata (fake llvm-ar/llvm-dis over plain files)
 mkdir -p "$T/cb"
 # shellcheck disable=SC2016 # fake tools: their $ expand when they run
