@@ -1,0 +1,75 @@
+# local: compiler-rt's SME streaming-compatible memcpy/memmove/memset/memchr assembly has no
+#   BTI landing pads and no GNU property note, so libclang_rt.builtins.a drops the BTI/PAC
+#   marker from every aarch64 link. Add BTI_C at each entry and the note (outside the
+#   __ARM_FEATURE_SVE guards, so the empty variant is marked too), as sme-abi.S does.
+diff --git a/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memcpy-memmove-sve.S b/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memcpy-memmove-sve.S
+index 17d7268..08048d5 100644
+--- a/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memcpy-memmove-sve.S
++++ b/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memcpy-memmove-sve.S
+@@ -57,6 +57,7 @@
+ */
+ 
+ DEFINE_COMPILERRT_FUNCTION(__arm_sc_memcpy)
++        BTI_C
+ 	cmp	count, 128
+ 	b.hi	3f  // copy_long
+ 	cntb	vlen
+@@ -178,3 +179,8 @@ END_COMPILERRT_FUNCTION (__arm_sc_memcpy)
+ DEFINE_COMPILERRT_FUNCTION_ALIAS(__arm_sc_memmove, __arm_sc_memcpy)
+ 
+ #endif // defined(__ARM_FEATURE_SVE)
++
++NO_EXEC_STACK_DIRECTIVE
++
++// GNU property note for BTI, PAC, and GCS
++GNU_PROPERTY_BTI_PAC_GCS
+diff --git a/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memcpy-memmove.S b/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memcpy-memmove.S
+index 50566e0..23389b0 100644
+--- a/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memcpy-memmove.S
++++ b/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memcpy-memmove.S
+@@ -65,6 +65,7 @@
+ */
+ 
+ DEFINE_COMPILERRT_FUNCTION(__arm_sc_memcpy)
++        BTI_C
+         add     srcend1, src, count
+         add     dstend1, dstin, count
+         cmp     count, 128
+@@ -249,3 +250,8 @@ END_COMPILERRT_FUNCTION(__arm_sc_memcpy)
+ DEFINE_COMPILERRT_FUNCTION_ALIAS(__arm_sc_memmove, __arm_sc_memcpy)
+ 
+ #endif // !defined(__ARM_FEATURE_SVE)
++
++NO_EXEC_STACK_DIRECTIVE
++
++// GNU property note for BTI, PAC, and GCS
++GNU_PROPERTY_BTI_PAC_GCS
+diff --git a/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memset-memchr.S b/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memset-memchr.S
+index adde2f2..9ab284b 100644
+--- a/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memset-memchr.S
++++ b/compiler-rt/lib/builtins/aarch64/sme-libc-opt-memset-memchr.S
+@@ -31,6 +31,7 @@
+ #define zva_val  x5
+ 
+ DEFINE_COMPILERRT_FUNCTION(__arm_sc_memset)
++        BTI_C
+ #ifdef __ARM_FEATURE_SVE
+         mov     z0.b, valw
+ #else
+@@ -165,6 +166,7 @@ END_COMPILERRT_FUNCTION(__arm_sc_memset)
+  */
+ 
+ DEFINE_COMPILERRT_FUNCTION(__arm_sc_memchr)
++        BTI_C
+ 	/* Do not dereference srcin if no bytes to compare.  */
+ 	cbz	cntin, 4f
+ 	/*
+@@ -259,3 +261,8 @@ DEFINE_COMPILERRT_FUNCTION(__arm_sc_memchr)
+ 	ret
+ END_COMPILERRT_FUNCTION(__arm_sc_memchr)
+ 
++
++NO_EXEC_STACK_DIRECTIVE
++
++// GNU property note for BTI, PAC, and GCS
++GNU_PROPERTY_BTI_PAC_GCS
