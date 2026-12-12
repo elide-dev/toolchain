@@ -22020,8 +22020,8 @@ function normalizeVersion(v) {
 function assetName(version, p) {
   return `${TOOL_NAME}-${version}-${p.os}-${p.arch}.tar.xz`;
 }
-var SANITIZERS = ["asan", "tsan", "msan", "ubsan", "lsan", "hwasan"];
-var ADDON_SANITIZERS = ["asan", "tsan", "msan"];
+var SANITIZERS = ["asan", "tsan", "msan", "ubsan", "lsan", "hwasan", "cfi"];
+var ADDON_SANITIZERS = ["asan", "tsan", "msan", "cfi"];
 function parseSanitizer(input, target) {
   const s = input.trim().toLowerCase();
   if (!s)
@@ -22031,6 +22031,9 @@ function parseSanitizer(input, target) {
   }
   if (!target)
     throw new Error("The sanitizer input requires the target input");
+  if (s === "cfi" && !/^x86_64-[^-]+-linux-(gnu|musl)$/.test(target)) {
+    throw new Error(`The cfi sanitizer is published for x86_64 Linux targets only (got ${target})`);
+  }
   return s;
 }
 function addonAssetName(version, p, sanitizer) {
@@ -22039,7 +22042,7 @@ function addonAssetName(version, p, sanitizer) {
   return `${TOOL_NAME}-${version}-${p.os}-${p.arch}-sanitizer-${sanitizer}.tar.xz`;
 }
 function addonRequired(sanitizer) {
-  return sanitizer === "msan";
+  return sanitizer === "msan" || sanitizer === "cfi";
 }
 function envArgs(target, sanitizer) {
   const args = ["env", "--format", "json"];

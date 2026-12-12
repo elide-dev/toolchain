@@ -31,4 +31,7 @@ done
 for f in include/sanitizer/asan_interface.h include/sanitizer/msan_interface.h share/asan_ignorelist.txt; do
   assert_file "$BUNDLE_DIR/lib/clang/$LLVM_MAJOR/$f"
 done
+if any_cfi_triple; then
+  for prefix in "$STAGE1_DIR" "$BUNDLE_DIR"; do assert_file "$prefix/lib/clang/$LLVM_MAJOR/share/cfi_ignorelist.txt"; done
+fi
 finish

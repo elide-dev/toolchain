@@ -12,18 +12,27 @@ source "$ROOT_DIR/tests/lib/assert.sh"
 
 for t in $ALL_TARGETS; do
   for s in $(triple_variants "$t"); do
-    d="$BUNDLE_DIR/lib/$t/$s" farm="$BUNDLE_DIR/sysroot/$t+$s" sym="$(san_symbol "$s")"
+    d="$BUNDLE_DIR/lib/$t/$s" farm="$BUNDLE_DIR/sysroot/$t+$s"
+    # instrumented ARCHIVE: sanitizers reference their runtime; cfi bitcode carries type metadata.
+    instrumented() {
+      if san_is_cfi "$s"; then cfi_archive_typed "$BUNDLE_DIR/bin" "$1"
+      else "$BUNDLE_DIR/bin/llvm-nm" "$1" 2>/dev/null | grep -qF "$(san_symbol "$s")"; fi
+    }
     for f in libc++.a libc++abi.a libc++experimental.a; do assert_file "$d/$f"; done
     assert_fails test -e "$d/libunwind.a"
-    assert_contains "$("$BUNDLE_DIR/bin/llvm-nm" "$d/libc++.a" 2>/dev/null)" "$sym" "$t $s libc++ instrumented"
+    assert_ok instrumented "$d/libc++.a"
     assert_file "$BUNDLE_DIR/share/elide-toolchain/sanitizers/$t-$s.addon.cfg"
     for f in libz.a libzstd.a libmimalloc.a libelidealloc-shim.a; do
       [ -e "$(sysroot_of "$t")/usr/lib/$f" ] || continue
+      if san_is_cfi "$s" && { [ "$f" = libmimalloc.a ] || [ "$f" = libelidealloc-shim.a ]; }; then
+        assert_ok test -L "$farm/usr/lib/$f"   # cfi keeps the base allocator archives
+        continue
+      fi
       assert_ok test -f "$farm/usr/lib/$f"
       assert_fails test -L "$farm/usr/lib/$f"
     done
     while IFS= read -r f; do
-      assert_contains "$("$BUNDLE_DIR/bin/llvm-nm" "$f" 2>/dev/null)" "$sym" "$t $s ${f##*/} instrumented"
+      assert_ok instrumented "$f"
       assert_fails test -e "${f%.a}.so"
     done < <(find "$farm/usr/lib" -maxdepth 1 -name '*.a' -type f)
     assert_eq "$(find "$farm" -type l -lname '/*' | head -1)" "" "$t $s farm symlinks are relative"

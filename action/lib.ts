@@ -40,12 +40,15 @@ export function assetName(version: string, p: Platform): string {
   return `${TOOL_NAME}-${version}-${p.os}-${p.arch}.tar.xz`;
 }
 
-/** Sanitizers the `sanitizer` input accepts (helper: `elide-toolchain env --sanitizer`). */
-export const SANITIZERS = ["asan", "tsan", "msan", "ubsan", "lsan", "hwasan"] as const;
+/**
+ * Sanitizers the `sanitizer` input accepts (helper: `elide-toolchain env --sanitizer`). `cfi` is
+ * Clang CFI: no runtime, an add-on for x86_64 Linux (spec 2026-12-11 §4.4).
+ */
+export const SANITIZERS = ["asan", "tsan", "msan", "ubsan", "lsan", "hwasan", "cfi"] as const;
 export type Sanitizer = (typeof SANITIZERS)[number];
 
 /** Sanitizers that ship as a per-sanitizer add-on archive (Linux only; spec 2026-10-05 §4.2). */
-export const ADDON_SANITIZERS: readonly Sanitizer[] = ["asan", "tsan", "msan"];
+export const ADDON_SANITIZERS: readonly Sanitizer[] = ["asan", "tsan", "msan", "cfi"];
 
 export function parseSanitizer(input: string, target: string): Sanitizer | null {
   const s = input.trim().toLowerCase();
@@ -54,6 +57,9 @@ export function parseSanitizer(input: string, target: string): Sanitizer | null 
     throw new Error(`Invalid sanitizer input: ${input} (expected ${SANITIZERS.join(", ")})`);
   }
   if (!target) throw new Error("The sanitizer input requires the target input");
+  if (s === "cfi" && !/^x86_64-[^-]+-linux-(gnu|musl)$/.test(target)) {
+    throw new Error(`The cfi sanitizer is published for x86_64 Linux targets only (got ${target})`);
+  }
   return s as Sanitizer;
 }
 
@@ -63,9 +69,12 @@ export function addonAssetName(version: string, p: Platform, sanitizer: Sanitize
   return `${TOOL_NAME}-${version}-${p.os}-${p.arch}-sanitizer-${sanitizer}.tar.xz`;
 }
 
-/** A missing add-on is fatal for msan (false positives otherwise) and a warning for asan/tsan. */
+/**
+ * A missing add-on is fatal for msan (false positives otherwise) and cfi (an uninstrumented libc++
+ * fails its virtual-call checks), and a warning for asan/tsan.
+ */
 export function addonRequired(sanitizer: Sanitizer): boolean {
-  return sanitizer === "msan";
+  return sanitizer === "msan" || sanitizer === "cfi";
 }
 
 /** Arguments for `elide-toolchain env`. */

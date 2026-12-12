@@ -63,9 +63,31 @@ assert_fails bundle_triple_for_libc darwin
 BUNDLE_DIR=/b
 assert_eq "$(sysroot_of x86_64-unknown-linux-gnu)" /b/sysroot/x86_64-unknown-linux-gnu
 
-assert_eq "$(arch_flags x86_64-unknown-linux-gnu)" "-march=x86-64-v3 -mtune=znver3"
-assert_eq "$(arch_flags aarch64-unknown-linux-musl)" "-march=armv8.2-a+crypto+crc+dotprod -mtune=generic"
+assert_eq "$(cpu_tuning_flags x86_64-unknown-linux-gnu)" "-march=x86-64-v3 -mtune=znver3"
+assert_eq "$(cpu_tuning_flags aarch64-unknown-linux-musl)" "-march=armv8.2-a+crypto+crc+dotprod -mtune=generic"
+assert_eq "$(cpu_tuning_flags arm64-apple-darwin)" ""
+
+# Control-flow hardening (CET / BTI+PAC) for toolchain-layer builds.
+assert_eq "$(hardening_flags x86_64-unknown-linux-gnu)" "-fcf-protection=full"
+assert_eq "$(hardening_flags x86_64-unknown-linux-musl)" "-fcf-protection=full"
+assert_eq "$(hardening_flags aarch64-unknown-linux-gnu)" "-mbranch-protection=standard"
+assert_eq "$(hardening_flags aarch64-unknown-linux-musl)" "-mbranch-protection=standard"
+assert_eq "$(hardening_flags arm64-apple-darwin)" ""
+assert_eq "$(hardening_flags wasm32-unknown-wasip1)" ""
+assert_eq "$(arch_flags x86_64-unknown-linux-gnu)" "-march=x86-64-v3 -mtune=znver3 -fcf-protection=full"
+assert_eq "$(arch_flags aarch64-unknown-linux-musl)" "-march=armv8.2-a+crypto+crc+dotprod -mtune=generic -mbranch-protection=standard"
+assert_contains "$(arch_flags x86_64-unknown-linux-musl)" "-fcf-protection=full"
 assert_eq "$(arch_flags arm64-apple-darwin)" ""
+# CET-aware LLVM runtimes: libunwind's shadow-stack unwinding and marked compiler-rt builtins/crt.
+assert_eq "$(runtime_cet_cmake_args x86_64-unknown-linux-gnu | xargs)" "-DLIBUNWIND_ENABLE_CET=ON -DCOMPILER_RT_ENABLE_CET=ON"
+assert_eq "$(runtime_cet_cmake_args x86_64-unknown-linux-musl | xargs)" "-DLIBUNWIND_ENABLE_CET=ON -DCOMPILER_RT_ENABLE_CET=ON"
+assert_eq "$(runtime_cet_cmake_args aarch64-unknown-linux-gnu)" ""
+assert_eq "$(runtime_cet_cmake_args aarch64-unknown-linux-musl)" ""
+assert_eq "$(runtime_cet_cmake_args arm64-apple-darwin)" ""
+assert_not_contains "$(sed -n '/^runtime_cet_cmake_args()/,/^}/p' "$ROOT_DIR/scripts/lib/platform.sh")" "-DLIBUNWIND_ENABLE_GCS" "no Arm GCS"
+# musl libc itself is built without the hardening flag (spec section 4.1).
+assert_not_contains "$(grep -E '^ *cflags(_ldso)?=' "$ROOT_DIR/scripts/stages/35-mimalloc.sh")" 'arch_flags' \
+  "musl phase 2 compiles libc with cpu_tuning_flags only"
 
 case "$(uname -s)" in Linux) assert_eq "$(detect_host_os)" linux ;; Darwin) assert_eq "$(detect_host_os)" darwin ;; esac
 

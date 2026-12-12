@@ -95,6 +95,9 @@ cmake_target() {
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     -DCMAKE_C_FLAGS="$cflags"
     -DCMAKE_CXX_FLAGS="$cflags"
+    # Assembly sources read the hardening macros (__CET__, __ARM_FEATURE_BTI_DEFAULT) to emit
+    # their landing pads and GNU property note; without the flag their objects drop the marker.
+    -DCMAKE_ASM_FLAGS="$(hardening_flags "$t")"
     -DCMAKE_EXE_LINKER_FLAGS="$exe_ldflags"
     -DCMAKE_SHARED_LINKER_FLAGS="$ldflags"
     -DCMAKE_MODULE_LINKER_FLAGS="$ldflags"

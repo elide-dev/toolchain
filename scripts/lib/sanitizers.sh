@@ -6,7 +6,24 @@
 # stage 60 uses to build instrumented components, and the per-sanitizer add-on packaging.
 
 # ---------------------------------------------------------------------------------------------
-# Matrix (§3). Selectable short names: asan tsan msan ubsan lsan hwasan.
+# Matrix (§3). Selectable short names: asan tsan msan ubsan lsan hwasan, and cfi (Clang CFI, spec
+# docs/superpowers/specs/2026-12-11-control-flow-hardening-design.md §4.4): an add-on with no
+# runtime, for x86_64 gnu and musl.
+
+# variant_names — every add-on name, in order: the instrumented sanitizers, then cfi. The single
+# list for loops over add-ons (all_variants, stage 60's stale-add-on cleanup).
+variant_names() { printf '%s cfi\n' "$SANITIZER_VARIANTS"; }
+
+san_is_cfi() { [ "$1" = cfi ]; }
+
+# cfi_triple TRIPLE — status 0 when TRIPLE's CPU and libc qualify for cfi (SANITIZER_VARIANT_CPUS,
+# CFI_VARIANT_LIBCS), whether or not add-ons are being built.
+cfi_triple() {
+  is_yes "${BUILD_SANITIZERS:-yes}" || return 1
+  [[ " $SANITIZER_VARIANT_CPUS " == *" $(triple_cpu "$1") "* ]] || return 1
+  case " ${CFI_VARIANT_LIBCS:-} " in *" $(triple_libc "$1") "*) return 0 ;; esac
+  return 1
+}
 
 # triple_sanitizers TRIPLE — selectable sanitizers whose runtimes the main bundle ships for TRIPLE.
 triple_sanitizers() {
@@ -22,21 +39,31 @@ triple_sanitizers() {
   printf '%s\n' "$list"
 }
 
-# triple_variants TRIPLE — sanitizers with an add-on (instrumented libc++ + components) for TRIPLE.
+# triple_variants TRIPLE — add-ons (instrumented libc++ + components) built for TRIPLE: the
+# SANITIZER_VARIANTS on gnu, plus cfi where cfi_triple holds.
 triple_variants() {
-  if [ "$(triple_libc "$1")" = gnu ] && is_yes "${BUILD_SANITIZERS:-yes}" \
-     && is_yes "${BUILD_SANITIZER_VARIANTS:-no}" \
+  local out=""
+  if is_yes "${BUILD_SANITIZERS:-yes}" && is_yes "${BUILD_SANITIZER_VARIANTS:-no}" \
      && [[ " $SANITIZER_VARIANT_CPUS " == *" $(triple_cpu "$1") "* ]]; then
-    printf '%s\n' "$SANITIZER_VARIANTS"
-  else
-    echo ""
+    if [ "$(triple_libc "$1")" = gnu ]; then out="$SANITIZER_VARIANTS"; fi
+    if cfi_triple "$1"; then out="${out:+$out }cfi"; fi
   fi
+  printf '%s\n' "$out"
+}
+
+# triple_frontends TRIPLE — names with a cfg layer and <T>-<name>-clang wrappers: the runtime
+# sanitizers plus cfi where the CPU and libc qualify (its wrapper refuses until the add-on is in).
+triple_frontends() {
+  local out
+  out="$(triple_sanitizers "$1")"
+  if cfi_triple "$1"; then out="${out:+$out }cfi"; fi
+  printf '%s\n' "$out"
 }
 
 # all_variants — union of triple_variants over the bundle's targets (stable order).
 all_variants() {
   local s t out=""
-  for s in $SANITIZER_VARIANTS; do
+  for s in $(variant_names); do
     for t in $ALL_TARGETS; do
       case " $(triple_variants "$t") " in *" $s "*) out="$out $s"; break ;; esac
     done
@@ -53,7 +80,7 @@ triple_has_libfuzzer() {
 san_flag() {
   case "$1" in
     asan) echo address ;; tsan) echo thread ;; msan) echo memory ;;
-    ubsan) echo undefined ;; lsan) echo leak ;; hwasan) echo hwaddress ;;
+    ubsan) echo undefined ;; lsan) echo leak ;; hwasan) echo hwaddress ;; cfi) echo cfi ;;
     *) die "unknown sanitizer: $1" ;;
   esac
 }
@@ -113,6 +140,12 @@ san_cfg_dir() { printf '%s/share/elide-toolchain/sanitizers\n' "$1"; }
 
 render_san_cfg() {
   local s="$2"
+  if san_is_cfi "$s"; then
+    # Trap mode, no runtime. CFI needs LTO and hidden LTO visibility; generalized pointers must
+    # match in every translation unit, so they belong to the layer, not to a component.
+    printf '%s\n' -fsanitize=cfi -flto=thin -fvisibility=hidden -fsanitize-cfi-icall-generalize-pointers
+    return
+  fi
   printf -- '-fsanitize=%s\n' "$(san_flag "$s")"
   if [ "$s" = msan ]; then echo "-fsanitize-memory-track-origins"; fi
   echo "-fno-omit-frame-pointer"
@@ -131,6 +164,11 @@ render_san_wrapper() { # TRIPLE SAN DRIVER(clang|clang++)
   fallback="exec \"\$here/$t-$d\" --config=\"\$sd/$t-$s.cfg\" \"\$@\""
   if [ "$s" = msan ]; then
     fallback="echo \"$t-$s-$d: msan needs its add-on (instrumented libc++ and components); see: elide-toolchain sanitizers\" >&2
+exit 2"
+  fi
+  # Nor cfi: an uninstrumented libc++ fails its virtual-call checks.
+  if san_is_cfi "$s"; then
+    fallback="echo \"$t-$s-$d: cfi needs its add-on (CFI-built libc++ and components): elide-toolchain addon install sanitizer-cfi\" >&2
 exit 2"
   fi
   cat <<EOF
@@ -168,7 +206,7 @@ install_sanitizer_frontends() {
   local prefix="$1" t="$2" s d sd
   sd="$(san_cfg_dir "$prefix")"
   mkdir -p "$sd" "$prefix/share/elide-toolchain/cmake"
-  for s in $(triple_sanitizers "$t"); do
+  for s in $(triple_frontends "$t"); do
     render_san_cfg "$t" "$s" > "$sd/$t-$s.cfg"
     for d in clang clang++; do
       render_san_wrapper "$t" "$s" "$d" > "$prefix/bin/$t-$s-$d"
@@ -200,6 +238,18 @@ sanitizer_layer_flags() {
     "$r" "$t" "$s" "$r" "$t" "$s"
   if [ "$s" = asan ]; then printf -- ' -isystem %s/include/%s/asan/c++/v1' "$r" "$t"; fi
   printf ' '
+}
+
+# sanitizer_layer_tail_flags TRIPLE — layer flags that must follow the cflags profile (last one
+# wins). cfi: -fno-fat-lto-objects (the add-on's archives are pure ThinLTO bitcode; the profile
+# asks for fat objects) and, when src/cfi/<component>.ignorelist.txt exists for $CFI_COMPONENT
+# (exported by stage 60 around each recipe), that component's ignorelist (spec §4.4 exceptions).
+sanitizer_layer_tail_flags() {
+  local s="${SANITIZER_LAYER:-}" list
+  san_is_cfi "$s" || return 0
+  printf -- ' -fno-fat-lto-objects'
+  list="${CFI_SRC_DIR:-$ROOT_DIR/src/cfi}/${CFI_COMPONENT:-}.ignorelist.txt"
+  if [ -n "${CFI_COMPONENT:-}" ] && [ -f "$list" ]; then printf -- ' -fsanitize-ignorelist=%s' "$list"; fi
 }
 
 # component_variant_args NAME — extra recipe arguments under SANITIZER_LAYER. MSan cannot see
@@ -234,6 +284,7 @@ san_runtimes_base_args() { # TRIPLE
     -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
     -DCOMPILER_RT_INSTALL_PATH:STRING="lib/clang/$LLVM_MAJOR" \
     -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON
+  runtime_cet_cmake_args "$t"
   llvm_link_jobs_args
   cmake_launcher_args
 }
@@ -266,6 +317,70 @@ san_cxx_args() {
     -DLIBCXXABI_INSTALL_LIBRARY_DIR="lib/$t" \
     -DLIBUNWIND_INSTALL_LIBRARY_DIR="lib/$t"
   libcxxabi_libc_args "$t"
+}
+
+# variant_cxx_args TRIPLE SAN — the options that make stage 60's libc++ build SAN's variant (after
+# san_runtimes_base_args and san_cxx_args; later -D options win). asan/tsan/msan: LLVM_USE_SANITIZER.
+# cfi has no LLVM_USE_SANITIZER value: its layer goes into the C and C++ flags, and the archives are
+# pure ThinLTO bitcode, so the runtimes' own -ffat-lto-objects is replaced too.
+variant_cxx_args() {
+  local t="$1" s="$2" base lib
+  base="--no-default-config $(arch_flags "$t")"
+  if ! san_is_cfi "$s"; then
+    printf '%s\n' "-DCMAKE_CXX_FLAGS=$base" "-DLLVM_USE_SANITIZER=$(san_cmake "$s")"
+    return
+  fi
+  base="$base $(render_san_cfg "$t" cfi | xargs) -fno-fat-lto-objects"
+  printf '%s\n' "-DCMAKE_C_FLAGS=$base" "-DCMAKE_CXX_FLAGS=$base"
+  for lib in LIBUNWIND LIBCXXABI LIBCXX; do printf -- '-D%s_ADDITIONAL_COMPILE_FLAGS=-flto=thin;-fno-fat-lto-objects\n' "$lib"; done
+}
+
+# variant_uses_alloc_shim SAN — status 0 when SAN's add-on gets the mimalloc forwarding shim and an
+# instrumented libelidealloc-shim. Not cfi: CFI does not replace the allocator, so its farm keeps
+# the base archives (spec 2026-12-11 §4.4).
+variant_uses_alloc_shim() { ! san_is_cfi "$1"; }
+
+# install_cfi_ignorelist PREFIX — clang refuses -fsanitize=cfi when the resource dir lacks
+# share/cfi_ignorelist.txt (SanitizerArgs.cpp, err_drv_missing_sanitizer_ignorelist). compiler-rt
+# installs it only when it builds its cross-DSO cfi runtime, which this toolchain does not ship.
+install_cfi_ignorelist() {
+  local d="$1/lib/clang/$LLVM_MAJOR/share"
+  mkdir -p "$d"
+  install -m 0644 "$ROOT_DIR/llvm/compiler-rt/lib/cfi/cfi_ignorelist.txt" "$d/cfi_ignorelist.txt"
+}
+
+# any_cfi_triple — status 0 when some bundle triple qualifies for the cfi front-end.
+any_cfi_triple() {
+  local t
+  for t in $ALL_TARGETS; do if cfi_triple "$t"; then return 0; fi; done
+  return 1
+}
+
+# bitcode_modules_text LLVM_BIN FILE DIR — the IR of every module in bitcode FILE, concatenated.
+# CFI with ThinLTO splits each object into two modules (-fsplit-lto-unit), which llvm-dis cannot
+# write to stdout; to a file it writes FILE.ll.0, FILE.ll.1, ... instead.
+bitcode_modules_text() {
+  local bin="$1" f="$2" d="$3" out
+  rm -f "$d/m.ll" "$d"/m.ll.*
+  "$bin/llvm-dis" "$f" -o "$d/m.ll" 2>/dev/null || return 1
+  for out in "$d/m.ll" "$d"/m.ll.*; do [ -f "$out" ] && cat "$out"; done
+  return 0
+}
+
+# cfi_archive_typed LLVM_BIN ARCHIVE — status 0 when some member of ARCHIVE is bitcode carrying
+# CFI type metadata (`!type !N`), the mark of a -fsanitize=cfi compile.
+cfi_archive_typed() {
+  local bin="$1" a="$2" tmp m rc=1
+  tmp="$(mktemp -d)"
+  mkdir -p "$tmp/x" "$tmp/d"
+  if (cd "$tmp/x" || exit 1; "$bin/llvm-ar" x "$a") 2>/dev/null; then
+    for m in "$tmp"/x/*; do
+      [ -f "$m" ] || continue
+      if bitcode_modules_text "$bin" "$m" "$tmp/d" | grep -q '!type !'; then rc=0; break; fi
+    done
+  fi
+  rm -rf "$tmp"
+  return "$rc"
 }
 
 # prune_sanitizer_runtimes PREFIX TRIPLE — keep only the runtimes the matrix ships (compiler-rt

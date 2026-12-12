@@ -18,6 +18,8 @@ stage_main() {
     if [ -z "$(triple_sanitizers "$t")" ]; then log "sanitizers disabled for $t"; continue; fi
     build_sanitizer_runtimes "$t"
   done
+  # The cfi front-end (no runtime) still needs clang's default cfi ignorelist in the resource dir.
+  if any_cfi_triple; then install_cfi_ignorelist "$STAGE1_DIR"; install_cfi_ignorelist "$BUNDLE_DIR"; fi
 }
 
 build_sanitizer_runtimes() {

@@ -109,10 +109,14 @@ build_musl_phase2() {
     malloc_arg="--with-malloc=mallocng"
   fi
 
-  local src cflags cflags_ldso
+  local src cflags cflags_ldso musl_af
   src="$(stage_source musl "$t")"
-  cflags="$(arch_flags "$t") -ffunction-sections -fdata-sections -fno-fast-math -U_FORTIFY_SOURCE -O3 -g $tflags $lto"
-  cflags_ldso="$(arch_flags "$t") -ffunction-sections -fdata-sections -fno-fast-math -U_FORTIFY_SOURCE -O3 -g $tflags -fno-lto"
+  # musl libc itself gets -march/-mtune but not hardening_flags (spec 2026-12-11 section 4.1): its
+  # assembly has no landing pads and its loader never enables CET or BTI, so a marker would claim
+  # protection that is not there. The scan in scripts/verify/hardening.sh exempts musl's own files.
+  musl_af="$(cpu_tuning_flags "$t")"
+  cflags="$musl_af -ffunction-sections -fdata-sections -fno-fast-math -U_FORTIFY_SOURCE -O3 -g $tflags $lto"
+  cflags_ldso="$musl_af -ffunction-sections -fdata-sections -fno-fast-math -U_FORTIFY_SOURCE -O3 -g $tflags -fno-lto"
   (
     cd "$src" || exit 1
     unset CFLAGS CXXFLAGS LDFLAGS CC

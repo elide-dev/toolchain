@@ -156,11 +156,43 @@ mtune_for() {
   esac
 }
 
-# arch_flags TRIPLE — -march/-mtune for Linux triples; empty for darwin (cflags profile decides).
-arch_flags() {
+# cpu_tuning_flags TRIPLE — -march/-mtune for Linux triples; empty for darwin (cflags profile decides).
+cpu_tuning_flags() {
   local m
   m="$(march_for "$1")"
   if [ -n "$m" ]; then printf -- '-march=%s -mtune=%s\n' "$m" "$(mtune_for "$1")"; else echo ""; fi
+}
+
+# hardening_flags TRIPLE — the control-flow marker flag for Linux code we compile: CET (IBT and
+# shadow stack) on x86_64, BTI and PAC on aarch64; empty elsewhere. It only instruments the code and
+# marks the objects; enforcement depends on the CPU, kernel, loader and every linked input.
+hardening_flags() {
+  case "$1" in
+    x86_64-*-linux-*) echo "-fcf-protection=full" ;;
+    aarch64-*-linux-*) echo "-mbranch-protection=standard" ;;
+    *) echo "" ;;
+  esac
+}
+
+# runtime_cet_cmake_args TRIPLE — LLVM runtimes CMake options for CET on x86_64 Linux, one per
+# line; nothing elsewhere. -fcf-protection=full alone marks libunwind but leaves its shadow-stack
+# unwinding compiled out (src/shadow_stack_unwind.h needs __CET__ and __SHSTK__):
+# LIBUNWIND_ENABLE_CET adds -mshstk. COMPILER_RT_ENABLE_CET marks the builtins and crt objects.
+# Arm GCS (LIBUNWIND_ENABLE_GCS) is a non-goal (spec 2026-12-11 section 1).
+runtime_cet_cmake_args() {
+  case "$1" in
+    x86_64-*-linux-*) printf '%s\n' -DLIBUNWIND_ENABLE_CET=ON -DCOMPILER_RT_ENABLE_CET=ON ;;
+    *) ;;
+  esac
+}
+
+# arch_flags TRIPLE — cpu_tuning_flags followed by hardening_flags: the flags every toolchain-layer
+# build (runtimes, sanitizer runtimes, mimalloc, LLVM) and every component compile uses.
+arch_flags() {
+  local c h
+  c="$(cpu_tuning_flags "$1")"
+  h="$(hardening_flags "$1")"
+  if [ -n "$c" ] && [ -n "$h" ]; then printf '%s %s\n' "$c" "$h"; else printf '%s\n' "$c$h"; fi
 }
 
 # llvm_prebuilt_pin OS ARCH url|sha256 — the pinned official LLVM release tarball (versions.env

@@ -16,6 +16,10 @@ smoke_dir() { printf '%s/smoke/%s\n' "$VERIFY_DIR" "$1"; }
 # shellcheck source=scripts/verify/sanitizers.sh
 source "$ROOT_DIR/scripts/verify/sanitizers.sh"
 
+# Control-flow marker scan (check_cf_markers).
+# shellcheck source=scripts/verify/hardening.sh
+source "$ROOT_DIR/scripts/verify/hardening.sh"
+
 # check_smoke ROOT TRIPLE — C and C++ hello-worlds compile, link and run (musl: fully static).
 check_smoke() {
   local root="$1" t="$2" d static=() name="smoke $2${3:+ ($3)}"
@@ -429,8 +433,9 @@ check_bitcode() {
       bc=""; fmt=""; sections=""
       case "$kind" in
         4243c0de|dec0170b)   # raw bitcode, or the Mach-O bitcode wrapper (bcanalyzer reads both)
-          # ELF targets ship fat objects so non-LTO links work; only darwin may be pure bitcode.
-          if [ "$(triple_os "$t")" = linux ]; then
+          # ELF targets ship fat objects so non-LTO links work; only darwin may be pure bitcode,
+          # and the cfi add-on (BITCODE_ALLOW_PURE=yes from check_addon_bitcode), which needs LTO.
+          if [ "$(triple_os "$t")" = linux ] && ! is_yes "${BITCODE_ALLOW_PURE:-no}"; then
             bad="$bad$a($name#$k): pure bitcode, want a fat object (-ffat-lto-objects)"$'\n'; continue
           fi
           bc="$m" ;;
@@ -732,6 +737,7 @@ run_all_checks() {
     check_werror "$root" "$t"
     check_components "$root" "$t"
     check_bitcode "$root" "$t"
+    if [ "$(triple_os "$t")" = linux ]; then check_cf_markers "$root" "$t"; fi
     check_rust "$root" "$t"
     if [ "$(triple_os "$t")" = linux ]; then check_fat_lto "$root" "$t"; fi
     if [ "$(triple_libc "$t")" = gnu ]; then

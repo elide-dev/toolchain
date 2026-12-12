@@ -41,7 +41,8 @@ jobs:
       - name: "Verify checksums"
         run: cd dist && for f in *.tar.xz *.jar; do sha256sum -c "$f.sha256"; done
       - name: "Verify sanitizer add-ons"
-        # Every linux-amd64 bundle (SANITIZER_VARIANT_CPUS) ships one add-on per SANITIZER_VARIANTS entry;
+        # Every linux-amd64 bundle (SANITIZER_VARIANT_CPUS) ships one add-on per SANITIZER_VARIANTS entry
+        # plus cfi (variant_names in scripts/lib/sanitizers.sh);
         # `elide-toolchain addon install` and the action fetch them by exact name from this release
         # (then R2), so a release must not go out without them.
         run: |
@@ -49,7 +50,7 @@ jobs:
           missing=0
           for b in dist/elide-toolchain-*-linux-amd64.tar.xz; do
             case "$b" in *-sanitizer-*) continue ;; esac
-            for s in $SANITIZER_VARIANTS; do
+            for s in $SANITIZER_VARIANTS cfi; do
               a="${b%.tar.xz}-sanitizer-$s.tar.xz"
               if [ -f "$a" ] && [ -f "$a.sha256" ]; then echo "ok $a"; else echo "::error::missing $a(.sha256)"; missing=1; fi
             done

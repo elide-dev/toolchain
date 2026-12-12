@@ -443,7 +443,8 @@ written.
   false positives (spike B). This is why the farm, not the base sysroot, must be on the path.
 - Variant libc++ stays fat ThinLTO, like the main one. Variant components stay pure ThinLTO
   bitcode, so a variant link needs lld (same contract as the base spec).
-- `-fsanitize=cfi` (needs LTO) is out of scope.
+- `-fsanitize=cfi` (needs LTO) was out of scope here; it ships as the `cfi` add-on, designed in
+  `docs/superpowers/specs/2026-12-11-control-flow-hardening-design.md` §4.4.
 
 ### 7.3 Rust
 

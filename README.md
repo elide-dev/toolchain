@@ -98,6 +98,7 @@ eval "$(elide-toolchain env --target x86_64-unknown-linux-gnu)"
 | --- | --- |
 | CMake, pkg-config, Rust, Native Image | [Usage and link rules](docs/reference.md#use) |
 | ASan, TSan, MSan and sanitizer add-ons | [Sanitizer support and limits](docs/reference.md#sanitizers) |
+| CET/BTI markers, the CFI add-on, `check-cf` | [Control-flow hardening](docs/reference.md#control-flow-hardening) |
 | ThinLTO, profile-guided optimization, BOLT, Propeller | [Optimization reference](docs/reference.md#profile-guided-layout-deduplication-and-memory-hints) |
 | Compiler and linker flags | [Flags reference](docs/reference.md#flags) |
 | Moving from musl-toolchain | [Migration guide](docs/reference.md#migrating-from-musl-toolchain) |
