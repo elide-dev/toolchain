@@ -494,7 +494,7 @@ cf_default_features() {
   m=$(sed -n 's/^ *Machine: *//p' | head -n 1)
   case $m in
     *X86-64*|*x86-64*|*x86_64*) echo "shstk ibt" ;;
-    *AArch64*|*aarch64*) echo "bti pac" ;;
+    *AArch64*|*aarch64*) echo "bti" ;;
   esac
 }
 

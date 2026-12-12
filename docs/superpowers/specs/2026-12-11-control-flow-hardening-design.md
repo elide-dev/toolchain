@@ -13,7 +13,8 @@ changes how code is compiled and linked, so it ships as an add-on, like the sani
 ### Goals
 
 1. Every Linux object this project compiles carries the control-flow marker note for its CPU:
-   `IBT, SHSTK` on x86-64, `BTI, PAC` on aarch64.
+   `IBT, SHSTK` on x86-64, `BTI, PAC` on aarch64 (`BTI` alone for hand-written assembly that
+   does not sign its return address; the scan requires `BTI` in the note and PAC in bitcode).
 2. Stage 95 fails when a shipped object we built lacks the marker.
 3. A `cfi` add-on archive for x86-64 Linux (gnu and musl) holding libc++ and every enabled
    component compiled with Clang CFI, selected through `<T>-cfi-clang` wrappers.
@@ -185,7 +186,7 @@ and `addons` sections.
 `src/elide-toolchain`) lets consumers gate their own outputs. For each ELF file it reads the GNU
 property note with the bundle's own `llvm-readelf` and prints `FILE: ok` or
 `FILE: MISSING <features>`. The default requirement follows the machine type: `shstk ibt` on
-x86-64, `bti pac` on aarch64; `--require` replaces it. Exit 0 only when every file has every
+x86-64, `bti` on aarch64; `--require` replaces it. Exit 0 only when every file has every
 required feature, 1 when one is missing, 2 on usage errors or non-ELF input. It checks the
 marker only, never enforcement. Documented in `docs/reference.md`.
 

@@ -259,6 +259,7 @@ elf "MACHINE=Advanced Micro Devices X86-64" "NOTE=x86 feature: SHSTK" > "$CF/x-n
 elf "MACHINE=Advanced Micro Devices X86-64" > "$CF/x-none"
 elf "MACHINE=AArch64" "NOTE=aarch64 feature: BTI, PAC, GCS" > "$CF/a-ok"
 elf "MACHINE=AArch64" "NOTE=AArch64 feature: PAC" > "$CF/a-nobti"
+elf "MACHINE=AArch64" "NOTE=aarch64 feature: BTI" > "$CF/a-btionly"
 elf "MACHINE=RISC-V" > "$CF/riscv"
 printf 'not elf\n' > "$CF/text"
 cf() { "$H" check-cf "$@" 2>&1; echo "rc=$?"; }
@@ -285,6 +286,11 @@ assert_eq "$(cf --require bti "$CF/x-ok")" "$CF/x-ok: MISSING bti
 rc=1"
 assert_eq "$(cf --require pac "$CF/a-nobti")" "$CF/a-nobti: ok
 rc=0"
+# aarch64 default is bti alone; pac is opt-in
+assert_eq "$(cf "$CF/a-btionly")" "$CF/a-btionly: ok
+rc=0"
+assert_eq "$(cf --require bti --require pac "$CF/a-btionly")" "$CF/a-btionly: MISSING pac
+rc=1"
 assert_eq "$(cf --require shstk -- "$CF/x-ok")" "$CF/x-ok: ok
 rc=0"
 # usage errors and non-ELF input: exit 2

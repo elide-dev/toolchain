@@ -8,10 +8,14 @@
 # .note.gnu.property, or bitcode built without the flag) silently unmarks a consumer's output.
 
 # cf_marker_features CPU — the property-note features required for CPU, space separated.
+# aarch64 requires BTI only: it is the bit the loader enforces and one unmarked input clears.
+# The PAC bit is informational, and hand-written assembly that keeps its return address
+# unsigned (aws-lc's s2n-bignum, ML-KEM and ML-DSA routines) rightly leaves it out. Compiled
+# code is still held to PAC through its `sign-return-address` module flag (cf_bitcode_flags).
 cf_marker_features() {
   case "$1" in
     x86_64) echo "IBT SHSTK" ;;
-    aarch64) echo "BTI PAC" ;;
+    aarch64) echo "BTI" ;;
     *) echo "" ;;
   esac
 }

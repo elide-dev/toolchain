@@ -19,7 +19,7 @@ G=x86_64-unknown-linux-gnu M=x86_64-unknown-linux-musl
 
 # --- pure helpers -----------------------------------------------------------------------------
 assert_eq "$(cf_marker_features x86_64)" "IBT SHSTK"
-assert_eq "$(cf_marker_features aarch64)" "BTI PAC"
+assert_eq "$(cf_marker_features aarch64)" "BTI"
 assert_eq "$(cf_marker_features wasm32)" ""
 assert_eq "$(cf_marker_features arm64)" ""
 assert_ok    cf_note_ok x86_64 "    Properties:    x86 feature: IBT, SHSTK"
@@ -36,6 +36,7 @@ assert_fails cf_note_ok x86_64 "    Properties:    aarch64 feature: BTI, PAC"
 assert_ok    cf_note_ok aarch64 "    Properties:    aarch64 feature: BTI, PAC"
 assert_ok    cf_note_ok aarch64 "    Properties:    aarch64 feature: BTI, PAC, GCS"
 assert_ok    cf_note_ok aarch64 "      Properties: AArch64 feature: BTI, PAC"
+assert_ok    cf_note_ok aarch64 "    Properties:    aarch64 feature: BTI"
 assert_fails cf_note_ok aarch64 "    Properties:    aarch64 feature: PAC"
 assert_fails cf_note_ok aarch64 "    Properties:    x86 feature: IBT, SHSTK"
 assert_fails cf_note_ok wasm32 "    Properties:    x86 feature: IBT, SHSTK"
