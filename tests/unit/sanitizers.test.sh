@@ -265,6 +265,14 @@ assert_contains "$(cat "$ROOT_DIR/tests/fixtures/sanitizers/cfi-vcall.cpp")" 'st
   assert_contains "$out" "ok    cfi canary vcall $M"
   assert_contains "$out" "ok    cfi negative control $M"
   assert_contains "$(cat "$T/args.log")" "-O1 -static"
+  # Stage 95 runs under errexit: the expected trap must not end the run (it did, exit 132).
+  # A fresh shell: errexit is ignored inside this block, which is the left side of ||.
+  # shellcheck disable=SC2016 # expands in the child shell
+  out="$(ROOT_DIR="$ROOT_DIR" bash -ec 'source "$ROOT_DIR/scripts/lib/env.sh"
+    pass() { printf "ok    %s\n" "$1"; }; fail() { printf "FAIL  %s: %s\n" "$1" "$2"; }
+    source "$ROOT_DIR/scripts/verify/sanitizers.sh"; check_cfi_canaries "$1" "$2"; echo survived' _ "$C" "$M" 2>&1)" || true
+  assert_contains "$out" "ok    cfi canary vcall $M"
+  assert_contains "$out" "survived"
   assert_contains "$(cat "$T/args.log")" "cfi-vcall.cpp"
   # The check passes nothing that did not trap with SIGILL before printing "reached".
   assert_contains "$(canaries "$ok" "$ok")" "FAIL  cfi canary icall $M: exit 0 (want 132, SIGILL), stdout [reached]"
