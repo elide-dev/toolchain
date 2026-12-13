@@ -225,14 +225,15 @@ check_cfi_canaries() {
     if ! "$root/bin/$t-cfi-$drv" -O1 "${static[@]}" "$src" -o "$tmp/$k" 2>"$tmp/$k.err"; then
       fail "cfi canary $k $t" "build: $(head -3 "$tmp/$k.err")"
     else
-      out="$("$tmp/$k" 2>/dev/null)"; rc=$?
+      # The trap is the expected result: keep its status out of errexit's reach.
+      rc=0; out="$("$tmp/$k" 2>/dev/null)" || rc=$?
       if [ "$rc" -eq 132 ] && [[ "$out" != *reached* ]]; then pass "cfi canary $k $t"
       else fail "cfi canary $k $t" "exit $rc (want 132, SIGILL), stdout [${out:0:80}]"; fi
     fi
     if ! "$root/bin/$t-$drv" -O1 "${static[@]}" "$src" -o "$tmp/$k-plain" 2>"$tmp/$k-plain.err"; then
       ctl="${ctl}$k build: $(head -1 "$tmp/$k-plain.err"); "
     else
-      out="$("$tmp/$k-plain" 2>/dev/null)"; rc=$?
+      rc=0; out="$("$tmp/$k-plain" 2>/dev/null)" || rc=$?
       if [ "$rc" -ne 0 ] || [[ "$out" != *reached* ]]; then ctl="${ctl}$k: exit $rc, stdout [${out:0:80}]; "; fi
     fi
   done
@@ -313,7 +314,7 @@ check_addon_clean() {
             "${libs[@]}" -lpthread -o "$tmp/w" 2>>"$tmp/err"; then
       : > "$tmp/log"
       for p in cxx w; do
-        "$tmp/$p" >>"$tmp/log" 2>&1; rc=$?
+        rc=0; "$tmp/$p" >>"$tmp/log" 2>&1 || rc=$?
         if [ "$rc" -ne 0 ]; then
           # cfi traps with ud2: SIGILL, exit 132, and no report text.
           if san_is_cfi "$s" && [ "$rc" -eq 132 ]; then trap="${trap}CFI trap in $p; "; else trap="${trap}$p exited $rc; "; fi

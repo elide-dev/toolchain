@@ -156,6 +156,12 @@ render_san_addon_cfg() { # paths are relative to share/elide-toolchain/sanitizer
   echo "--sysroot=<CFGDIR>/../../../sysroot/$t+$s"
   echo "-L<CFGDIR>/../../../lib/$t/$s"
   if [ "$s" = asan ]; then echo "-isystem <CFGDIR>/../../../include/$t/asan/c++/v1"; fi
+  # cfi objects use split LTO units; the base archives a cfi link still takes (allocators, and
+  # whatever the add-on has no variant of) are fat objects whose bitcode is not split. Through
+  # the driver's default --fat-lto-objects lld would read that bitcode and stop with
+  # "inconsistent LTO Unit splitting"; link their native code instead. A -Wl flag from a config
+  # file lands after the driver's own --fat-lto-objects, so it wins.
+  if san_is_cfi "$s"; then echo "-Wl,--no-fat-lto-objects"; fi
 }
 
 render_san_wrapper() { # TRIPLE SAN DRIVER(clang|clang++)
@@ -240,9 +246,22 @@ sanitizer_layer_flags() {
   printf ' '
 }
 
+# sanitizer_layer_filter_flags FLAG... — the profile flags the layer keeps. cfi drops
+# -ffat-lto-objects: clang given both it and -fno-fat-lto-objects with -fsanitize=cfi emits
+# bitcode yet still runs code generation, which dies on the unlowered checks ("llvm.type.test
+# intrinsic must be lowered by the LowerTypeTests pass"). Either flag alone is fine.
+sanitizer_layer_filter_flags() {
+  local f out=""
+  for f in "$@"; do
+    if san_is_cfi "${SANITIZER_LAYER:-}" && [ "$f" = -ffat-lto-objects ]; then continue; fi
+    out="$out $f"
+  done
+  printf '%s' "${out# }"
+}
+
 # sanitizer_layer_tail_flags TRIPLE — layer flags that must follow the cflags profile (last one
-# wins). cfi: -fno-fat-lto-objects (the add-on's archives are pure ThinLTO bitcode; the profile
-# asks for fat objects) and, when src/cfi/<component>.ignorelist.txt exists for $CFI_COMPONENT
+# wins). cfi: -fno-fat-lto-objects (the add-on's archives are pure ThinLTO bitcode; fat objects
+# are this clang's Linux default, and sanitizer_layer_filter_flags drops the profile's request) and, when src/cfi/<component>.ignorelist.txt exists for $CFI_COMPONENT
 # (exported by stage 60 around each recipe), that component's ignorelist (spec §4.4 exceptions).
 sanitizer_layer_tail_flags() {
   local s="${SANITIZER_LAYER:-}" list

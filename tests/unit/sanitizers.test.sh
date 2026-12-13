@@ -179,6 +179,12 @@ assert_eq "$(SANITIZER_LAYER=cfi component_variant_args aws-lc)" ""
 cf="$(SANITIZER_LAYER=cfi target_cflags $M)"
 assert_contains "$cf" "--config=/tc/share/elide-toolchain/sanitizers/$M-cfi.cfg -L/tc/lib/$M/cfi"
 assert_eq "${cf##* }" "-fno-fat-lto-objects" "-fno-fat-lto-objects comes last"
+# ...and never beside -ffat-lto-objects: clang then runs code generation on unlowered cfi checks.
+assert_not_contains " $cf " " -ffat-lto-objects " "cfi drops the profile's -ffat-lto-objects"
+assert_contains " $(SANITIZER_LAYER=asan target_cflags $G) " " -ffat-lto-objects " "other layers keep it"
+assert_contains " $(target_cflags $M) " " -ffat-lto-objects " "the base build keeps it"
+assert_eq "$(SANITIZER_LAYER=cfi sanitizer_layer_filter_flags -O2 -ffat-lto-objects -g)" "-O2 -g"
+assert_eq "$(SANITIZER_LAYER=msan sanitizer_layer_filter_flags -O2 -ffat-lto-objects -g)" "-O2 -ffat-lto-objects -g"
 assert_not_contains "$cf" "-fsanitize-ignorelist"
 assert_not_contains "$(SANITIZER_LAYER=asan target_cflags $G)" "-fno-fat-lto-objects"
 mkdir -p "$T/src/cfi"; : > "$T/src/cfi/zlib.ignorelist.txt"
@@ -259,6 +265,14 @@ assert_contains "$(cat "$ROOT_DIR/tests/fixtures/sanitizers/cfi-vcall.cpp")" 'st
   assert_contains "$out" "ok    cfi canary vcall $M"
   assert_contains "$out" "ok    cfi negative control $M"
   assert_contains "$(cat "$T/args.log")" "-O1 -static"
+  # Stage 95 runs under errexit: the expected trap must not end the run (it did, exit 132).
+  # A fresh shell: errexit is ignored inside this block, which is the left side of ||.
+  # shellcheck disable=SC2016 # expands in the child shell
+  out="$(ROOT_DIR="$ROOT_DIR" bash -ec 'source "$ROOT_DIR/scripts/lib/env.sh"
+    pass() { printf "ok    %s\n" "$1"; }; fail() { printf "FAIL  %s: %s\n" "$1" "$2"; }
+    source "$ROOT_DIR/scripts/verify/sanitizers.sh"; check_cfi_canaries "$1" "$2"; echo survived' _ "$C" "$M" 2>&1)" || true
+  assert_contains "$out" "ok    cfi canary vcall $M"
+  assert_contains "$out" "survived"
   assert_contains "$(cat "$T/args.log")" "cfi-vcall.cpp"
   # The check passes nothing that did not trap with SIGILL before printing "reached".
   assert_contains "$(canaries "$ok" "$ok")" "FAIL  cfi canary icall $M: exit 0 (want 132, SIGILL), stdout [reached]"
@@ -294,6 +308,10 @@ assert_contains "$(render_san_wrapper $M cfi clang)" "cfi needs its add-on"
 assert_contains "$(render_san_wrapper $M cfi clang)" "exit 2"
 assert_contains "$(render_san_addon_cfg $M cfi)" "--sysroot=<CFGDIR>/../../../sysroot/$M+cfi"
 assert_contains "$(render_san_addon_cfg $M cfi)" "-L<CFGDIR>/../../../lib/$M/cfi"
+# a cfi link takes the base fat archives as native code: their bitcode is not split-LTO-unit
+assert_eq "$(render_san_addon_cfg $M cfi | tail -n 1)" "-Wl,--no-fat-lto-objects"
+assert_not_contains "$(render_san_addon_cfg $G asan)" "fat-lto-objects"
+assert_not_contains "$(render_san_cfg $M cfi)" "-Wl," "the compile-time cfg carries no linker flag"
 assert_contains "$(render_san_addon_cfg $G asan)" "--sysroot=<CFGDIR>/../../../sysroot/$G+asan"
 assert_contains "$(render_san_addon_cfg $G asan)" "-isystem <CFGDIR>/../../../include/$G/asan/c++/v1"
 assert_not_contains "$(render_san_addon_cfg $G msan)" "-isystem"

@@ -48,7 +48,7 @@ target_cflags() {
   # sanitizer_layer_flags (scripts/lib/sanitizers.sh) is empty unless stage 60 sets SANITIZER_LAYER.
   # shellcheck disable=SC2046
   printf '%s%s %s%s\n' "$(sanitizer_layer_flags "$t")" \
-    "$(drop_pie_codegen $(filter_flags_for_triple "$t" $(profile_flags "$os" "$arch")))" \
+    "$(sanitizer_layer_filter_flags $(drop_pie_codegen $(filter_flags_for_triple "$t" $(profile_flags "$os" "$arch"))))" \
     "$(arch_flags "$t") -g" "$(sanitizer_layer_tail_flags "$t")"
 }
 
