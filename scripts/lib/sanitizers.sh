@@ -156,6 +156,12 @@ render_san_addon_cfg() { # paths are relative to share/elide-toolchain/sanitizer
   echo "--sysroot=<CFGDIR>/../../../sysroot/$t+$s"
   echo "-L<CFGDIR>/../../../lib/$t/$s"
   if [ "$s" = asan ]; then echo "-isystem <CFGDIR>/../../../include/$t/asan/c++/v1"; fi
+  # cfi objects use split LTO units; the base archives a cfi link still takes (allocators, and
+  # whatever the add-on has no variant of) are fat objects whose bitcode is not split. Through
+  # the driver's default --fat-lto-objects lld would read that bitcode and stop with
+  # "inconsistent LTO Unit splitting"; link their native code instead. A -Wl flag from a config
+  # file lands after the driver's own --fat-lto-objects, so it wins.
+  if san_is_cfi "$s"; then echo "-Wl,--no-fat-lto-objects"; fi
 }
 
 render_san_wrapper() { # TRIPLE SAN DRIVER(clang|clang++)
