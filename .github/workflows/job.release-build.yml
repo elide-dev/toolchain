@@ -59,30 +59,19 @@ jobs:
           merge-multiple: true
           path: dist
       # No checkout or execution of build outputs in this signing job.
-      - name: Require release archives
+      - name: Require each platform archive
         run: |
-          shopt -s nullglob
-          assets=(dist/*.tar.xz)
-          test "${#assets[@]}" -gt 0
-      - name: "Provenance"
-        id: provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+          for platform in linux-amd64 linux-arm64 darwin-arm64; do
+            test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-$platform.tar.xz"
+          done
+      - name: Attest all release files
+        uses: elide-dev/build-infra/actions/release-provenance@6a120ab84baf978e5123403d28bd2302841aed0f
         with:
-          subject-path: |
-            dist/*.tar.xz
-            dist/*.jar
-      - name: "Retain signed provenance"
-        env:
-          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
-        run: |
-          cp "$BUNDLE_PATH" dist/toolchain-provenance.sigstore.json
-          jq -ce '.dsseEnvelope | select(.payloadType == "application/vnd.in-toto+json" and (.signatures | length > 0))' \
-            "$BUNDLE_PATH" > dist/toolchain-provenance.intoto.jsonl
+          mode: attest
+          prefix: toolchain-provenance
       - name: "Artifact: Signed provenance"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-provenance
           if-no-files-found: error
-          path: |
-            dist/toolchain-provenance.sigstore.json
-            dist/toolchain-provenance.intoto.jsonl
+          path: evidence/
