@@ -2,7 +2,9 @@
 # Copyright the Elide Toolchain contributors.
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 # Verify every submodule's (staged) gitlink matches its *_REV pin in versions.env, and that no
-# initialized checkout differs from its gitlink. Works on shallow clones.
+# initialized checkout differs from its gitlink. Works on shallow clones. The safe-c checkout
+# (update = none; the Safe C add-on job checks it out on shared runners) may lag its gitlink unless
+# BUILD_SAFE_C=yes: only its pin is compared then.
 set -euo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 # shellcheck source=versions.env
@@ -20,7 +22,7 @@ while read -r line; do
     echo "MISSING  $path: no $var in versions.env"; status=1
   elif [ "$gitlink" != "$want" ]; then
     echo "MISMATCH $path: gitlink $gitlink, versions.env $want"; status=1
-  elif [ "$flag" = "+" ]; then
+  elif [ "$flag" = "+" ] && { [ "$path" != safe-c ] || [ "${BUILD_SAFE_C:-no}" = yes ]; }; then
     echo "DIRTY    $path: checkout $sha differs from gitlink $gitlink"; status=1
   fi
 done < <(git -C "$ROOT_DIR" submodule status | sed 's/^ //')

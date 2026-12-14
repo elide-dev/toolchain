@@ -22,6 +22,7 @@ assert_eq "$(q '" ".join(t["triple"] for t in d["targets"])')" "x86_64-unknown-l
 assert_eq "$(q '[t["libcVersion"] for t in d["targets"] if t["libc"]=="glibc"][0]')" "$GLIBC_FLOOR"
 assert_eq "$(q '" ".join(d["enabledComponents"])')" "zlib-ng zstd aws-lc"
 assert_eq "$(q 'd["components"]["llvm"]["version"]')" "$LLVM_VERSION"
+assert_eq "$(q '"safe-c" in d["components"]')" "False" "the Safe C add-on is not a bundle component"
 assert_eq "$(q 'd["rust"]["toolchain"], d["rust"]["host"], " ".join(d["rust"]["targets"])')" "$(cat "$ROOT_DIR/rustversion") x86_64-unknown-linux-gnu x86_64-unknown-linux-musl x86_64-unknown-linux-gnu"
 assert_eq "$(q 'd["features"]["memprof"]["runtimeTargets"]')" "['x86_64-unknown-linux-gnu']"
 assert_eq "$(q 'd["features"]["elideallocShim"]["backends"]["x86_64-unknown-linux-gnu"]')" "mimalloc"

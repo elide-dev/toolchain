@@ -12,6 +12,9 @@ record the setup action's dependencies. Every bundle includes `manifest.json` an
 These inventories are not a license-compliance certification.
 
 Major sources include LLVM/Clang (Apache-2.0 with LLVM exceptions), musl (MIT),
+Safe C / Safe C++ (the `safe-c` submodule, `elide-tools/safe-c` branch `elide/23.x`: the
+safe-c-project fork of swiftlang's llvm-project, Apache-2.0 with LLVM exceptions; built only into
+the separate `-safe-c` add-on, which ships its `LICENSE.TXT` under `share/safe-c/licenses/`),
 the official Rust toolchain binaries (Apache-2.0 OR MIT, with the third-party
 notices shipped under `share/elide-toolchain/licenses/rust/`),
 glibc (LGPL and associated notices), Linux UAPI headers (file-specific syscall

@@ -37,7 +37,7 @@ Assets are named `elide-toolchain-<version>-<os>-<arch>.tar.xz` (`os` = `linux|d
     sanitizer: asan                    # optional (needs target): see Sanitizers
 ```
 
-With no inputs it installs the latest bundle for the runner's OS/arch, exports `ELIDE_TOOLCHAIN_HOME` and adds `bin/` to `PATH`. Outputs: `home`, `version`, `targets`, `sanitizer-addon`. Inputs for testing and mirrors: `archive` (local `.tar.xz`), `sanitizer-archive` (local add-on `.tar.xz`), `base-url`, `repo`, `os`, `arch`. `latest` is resolved via the Releases API, falling back to the R2 mirror.
+With no inputs it installs the latest bundle for the runner's OS/arch, exports `ELIDE_TOOLCHAIN_HOME` and adds `bin/` to `PATH`. Outputs: `home`, `version`, `targets`, `sanitizer-addon`, `addon`. `addon: safe-c` installs the [Safe C add-on](safe-c.md). Inputs for testing and mirrors: `archive` (local `.tar.xz`), `sanitizer-archive` and `addon-archive` (local add-on `.tar.xz`), `base-url`, `repo`, `os`, `arch`. `latest` is resolved via the Releases API, falling back to the R2 mirror.
 
 ### mise
 
@@ -281,6 +281,8 @@ elide-toolchain/
 ```
 
 Each release also carries `llvm-c-ffm-<version>.jar` and `llvm-c-ffm-<version>-sources.jar` (+ `.sha256`), a Java FFM binding of `lib/libLLVM-C.so`; see `seam/llvm-c/README.md`.
+
+The [Safe C add-on](safe-c.md) (`…-<os>-<arch>-safe-c.tar.xz`, every platform; `elide-toolchain addon install safe-c`) adds `libexec/safe-c/` (its clang and resource directory), `share/safe-c/` and the `bin/[<triple>-]safecc`, `bin/[<triple>-]safec++` checkers.
 
 A sanitizer add-on adds `lib/<triple>/<san>/` (instrumented libc++), `sysroot/<triple>+<san>/`, `include/<triple>/asan/` (asan) and `share/elide-toolchain/sanitizers/{<triple>-<san>.addon.cfg,<san>.addon.json}`; the cfi add-on has the same shape with `<san>` = `cfi` (no `include/`, and the farm keeps the main bundle's allocator archives).
 

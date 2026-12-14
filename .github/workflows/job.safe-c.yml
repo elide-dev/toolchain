@@ -1,0 +1,164 @@
+name: "Job - Safe C add-on"
+
+# The Safe C / Safe C++ add-on (docs/safe-c.md, issue #82): stage 65 from the `safe-c` submodule,
+# compiled with the released bundle SAFE_C_BUILD_BUNDLE, then scripts/verify/safe-c.sh over the bundle
+# the add-on pairs with. Without a version that is SAFE_C_BUILD_BUNDLE itself (the add-on is versioned
+# to match it); a release (`version` set) pairs it with the bundle its own build job produced.
+# Runs on the self-hosted pools: callers run it only for same-repository code, never forks or Dependabot.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version: pair with this workflow's elide-toolchain-<os>-<arch> bundle artifact"
+        required: false
+        type: string
+        default: ""
+      isolated-release:
+        description: "Use the single-job release runner pool and private caches"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  safe-c:
+    name: "Safe C (${{ matrix.os }}-${{ matrix.arch }})"
+    runs-on: ${{ inputs.isolated-release && matrix.release-runner || matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 600
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: amd64, runner: linux-amd64-cipool, release-runner: linux-amd64-toolchain-release }
+          - { os: linux, arch: arm64, runner: linux-arm64-cipool, release-runner: linux-arm64-toolchain-release }
+          - { os: darwin, arch: arm64, runner: darwin-arm64-cipool, release-runner: darwin-arm64-toolchain-release }
+    env:
+      INPUT_VERSION: ${{ inputs.version }}
+      BUILD_SAFE_C: "yes"
+    steps:
+      - name: "Setup: Harden Runner"
+        if: runner.os == 'Linux'
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - name: "Setup: Checkout"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - name: "Setup: Safe C source"
+        # Must stay bash 3.2-safe. Only the safe-c submodule (update = none: --checkout overrides it);
+        # stage 65 needs no other. Locks and damaged trees from cancelled jobs, as in job.build.yml.
+        run: |
+          if [ -d .git/modules ]; then find .git/modules -name '*.lock' -type f -print -delete; fi
+          git submodule update --force --quiet --init --depth=1 --checkout safe-c ||
+            git submodule update --force --quiet --init --depth=1 --checkout safe-c
+          git -C safe-c reset -q --hard
+          git -C safe-c clean -qffdx
+      - name: "Setup: Packages (Linux)"
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y --no-install-recommends python3 ninja-build cmake xz-utils curl ccache
+      - name: "Setup: Packages (macOS)"
+        if: matrix.os == 'darwin'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew="$(command -v brew || echo /opt/homebrew/bin/brew)"
+          "$brew" install --quiet bash ninja cmake xz ccache
+          echo "$("$brew" --prefix)/bin" >> "$GITHUB_PATH"
+      - name: "Setup: Isolated release caches"
+        if: inputs.isolated-release
+        run: |
+          cache_root=$(mktemp -d "$RUNNER_TEMP/toolchain-release.XXXXXXXX")
+          mkdir -p "$cache_root/downloads" "$cache_root/ccache"
+          {
+            echo "ELIDE_CACHE_DIR=$cache_root/downloads"
+            echo "CCACHE_DIR=$cache_root/ccache"
+            echo "USE_SCCACHE=no"
+            echo "CCACHE_REMOTE_STORAGE="
+            echo "CCACHE_SECONDARY_STORAGE="
+            echo "CCACHE_CONFIGPATH=$cache_root/ccache.conf"
+          } >> "$GITHUB_ENV"
+          printf 'remote_storage =\n' > "$cache_root/ccache.conf"
+      - name: "Setup: Build caches"
+        if: ${{ !inputs.isolated-release }}
+        # The usual scopes (docs/ci.md) with a `-safe-c` suffix: a failed or cancelled run resumes
+        # from its own object cache, and the add-on's compiler never shares one with the main build.
+        env:
+          CACHE_SCOPE: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || github.ref == 'refs/heads/main' && 'main' || format('review-{0}', github.event.number || github.run_id) }}
+        run: |
+          scope="$CACHE_SCOPE-safe-c"
+          bash scripts/prune-ci-caches.sh "$HOME/.cache/elide-toolchain/v2" "$scope"
+          c="$HOME/.cache/elide-toolchain/v2/$scope/${{ matrix.os }}-${{ matrix.arch }}"
+          mkdir -p "$c/downloads" "$c/ccache"
+          {
+            echo "ELIDE_CACHE_DIR=$c/downloads"
+            echo "CCACHE_DIR=$c/ccache"
+          } >> "$GITHUB_ENV"
+          CCACHE_DIR="$c/ccache" ccache --zero-stats
+      - name: "Setup: Version"
+        id: version
+        run: |
+          if [ -n "$INPUT_VERSION" ]; then
+            v="${INPUT_VERSION#v}"
+            if ! [[ "$v" =~ ^[0-9]{4}\.[1-9][0-9]?\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::invalid version '$INPUT_VERSION'"
+              exit 1
+            fi
+          else
+            v="$(. ./versions.env && echo "$SAFE_C_BUILD_BUNDLE")"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: "Build: Safe C add-on"
+        env:
+          TOOLCHAIN_VERSION: ${{ steps.version.outputs.version }}
+          PRUNE_BUILD_TREES: "yes"
+        run: ./build.sh --clean --only 65-safe-c
+      - name: "Setup: Paired bundle (release)"
+        if: inputs.version != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: elide-toolchain-${{ matrix.os }}-${{ matrix.arch }}
+          path: paired
+      - name: "Verify: Safe C add-on"
+        env:
+          TOOLCHAIN_VERSION: ${{ steps.version.outputs.version }}
+          OS_ARCH: ${{ matrix.os }}-${{ matrix.arch }}
+        run: |
+          addon="dist/elide-toolchain-$TOOLCHAIN_VERSION-$OS_ARCH-safe-c.tar.xz"
+          if [ -n "$INPUT_VERSION" ]; then
+            bash scripts/verify/safe-c.sh "paired/elide-toolchain-$TOOLCHAIN_VERSION-$OS_ARCH.tar.xz" "$addon"
+          else
+            bash scripts/verify/safe-c.sh --pinned "$addon"
+          fi
+      - name: "Report: ccache"
+        if: always()
+        run: |
+          if command -v ccache >/dev/null 2>&1; then ccache --show-stats --verbose; else echo "ccache not installed"; fi
+      - name: "Artifact: Safe C add-on"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: elide-toolchain-${{ matrix.os }}-${{ matrix.arch }}-safe-c
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          path: dist/*-safe-c.tar.xz*
+      - name: "Artifact: Build logs"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: safe-c-build-logs-${{ matrix.os }}-${{ matrix.arch }}
+          overwrite: true
+          if-no-files-found: ignore
+          retention-days: 14
+          path: out/*/logs/

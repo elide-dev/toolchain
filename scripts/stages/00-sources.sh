@@ -17,8 +17,11 @@ stage_main() {
 }
 
 check_submodules() {
-  local missing
-  missing="$(git -C "$ROOT_DIR" submodule status | awk '/^-/{print $2}' | xargs)"
+  local missing="" p
+  # safe-c (update = none) is needed and checked only with BUILD_SAFE_C=yes (stage 65).
+  for p in $(git -C "$ROOT_DIR" submodule status | awk '/^-/{print $2}'); do
+    submodule_optional "$p" || missing="$missing${missing:+ }$p"
+  done
   [ -z "$missing" ] || die "uninitialized submodules: $missing (run: git submodule update --init --depth=1 --recursive)"
   # Our own src/patches series are applied in place by later stages (llvm: 10/30/40;
   # llvm-propeller: 45); take them back out first so only foreign modifications count as dirty.
@@ -32,8 +35,11 @@ check_submodules() {
   # shellcheck disable=SC2016 # $sm_path is expanded by `git submodule foreach`, not this shell
   dirty="$(git -C "$ROOT_DIR" submodule foreach --quiet \
     'git diff --quiet --ignore-submodules HEAD -- . || echo "$sm_path"' | xargs)"
+  local kept=""
+  for p in $dirty; do submodule_optional "$p" || kept="$kept${kept:+ }$p"; done
+  dirty="$kept"
   [ -z "$dirty" ] || die "submodules with modified or deleted tracked files: $dirty (inspect, then: git -C <path> checkout -- .)"
-  "$ROOT_DIR/scripts/check-versions.sh"
+  BUILD_SAFE_C="${BUILD_SAFE_C:-no}" "$ROOT_DIR/scripts/check-versions.sh"
 }
 
 fetch_kernel() {

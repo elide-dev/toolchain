@@ -69,6 +69,16 @@ jobs:
             done
           done
           exit "$missing"
+      - name: "Verify Safe C add-ons"
+        # Every platform ships the Safe C add-on (job.safe-c.yml, docs/safe-c.md); `elide-toolchain addon
+        # install safe-c` and the action's `addon: safe-c` fetch it by exact name.
+        run: |
+          missing=0
+          for platform in linux-amd64 linux-arm64 darwin-arm64; do
+            a="dist/elide-toolchain-${GITHUB_REF_NAME#v}-$platform-safe-c.tar.xz"
+            if [ -f "$a" ] && [ -f "$a.sha256" ]; then echo "ok $a"; else echo "::error::missing $a(.sha256)"; missing=1; fi
+          done
+          exit "$missing"
       - name: "Verify LLVM C API binding"
         # The linux-amd64 build job ships the Java binding of lib/libLLVM-C.so (scripts/llvm-c-ffm.sh).
         run: |
@@ -89,7 +99,7 @@ jobs:
               --source-ref "$GITHUB_REF" --deny-self-hosted-runners
           done
       - name: "GitHub Release"
-        # dist/* = per platform: bundle, SBOM, sanitizer add-ons (Linux), each archive's .sha256;
+        # dist/* = per platform: bundle, SBOM, sanitizer add-ons (Linux), the Safe C add-on, each archive's .sha256;
         # once: llvm-c-ffm-<version>{,-sources}.jar (+ .sha256), the Java binding of lib/libLLVM-C.so.
         env:
           GH_TOKEN: ${{ github.token }}

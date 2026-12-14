@@ -59,7 +59,8 @@ def component_info(env, path):
 
 
 def components(env, host_os):
-    comps = {p: component_info(env, p) for p in submodules()}
+    # safe-c is the Safe C add-on's source (stage 65, its own archive and metadata), not in this bundle.
+    comps = {p: component_info(env, p) for p in submodules() if p != "safe-c"}
     if host_os == "linux":
         comps["glibc"] = {"version": env["GLIBC_VERSION"], "revision": env["GLIBC_RPM_RELEASE"]}
     return dict(sorted(comps.items()))

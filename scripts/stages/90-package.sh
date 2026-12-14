@@ -34,6 +34,8 @@ stage_main() {
   if [ "$HOST_OS" = darwin ]; then tar_flags=(--no-xattrs --no-mac-metadata); fi
   # Sanitizer add-on paths go into their own archives (scripts/lib/sanitizers.sh), never the main one.
   mapfile -t -O "${#tar_flags[@]}" tar_flags < <(addon_excludes)
+  # So do the Safe C add-on's (stage 65 packages them itself; docs/safe-c.md).
+  mapfile -t -O "${#tar_flags[@]}" tar_flags < <(safe_c_addon_excludes)
   local level
   level="$(xz_level)"
   log "compressing with xz -$level ($(is_release_build && echo release || echo non-release) build)"

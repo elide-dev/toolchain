@@ -20,6 +20,12 @@ inputs:
   sanitizer:
     description: "Optional sanitizer (asan|tsan|msan|ubsan|lsan|hwasan|safestack|cfi; requires target). Exports the sanitizer front-ends; on Linux, asan/tsan/msan/cfi also fetch, verify and extract that sanitizer's add-on archive (required for msan and cfi; cfi is x86_64 Linux only)"
     required: false
+  addon:
+    description: "Optional add-on: safe-c (Safe C / Safe C++ checkers: bin/safecc, bin/safec++, bin/<triple>-safecc, bin/<triple>-safec++; every bundle platform). Fetched, checksum-verified and version-checked against the bundle; failure is fatal"
+    required: false
+  addon-archive:
+    description: "Install the addon from a local .tar.xz instead of downloading (testing)"
+    required: false
   archive:
     description: "Install from a local .tar.xz instead of downloading (testing)"
     required: false
@@ -42,6 +48,8 @@ outputs:
     description: JSON array of target triples in the bundle
   sanitizer-addon:
     description: Name of the installed sanitizer add-on asset, or empty
+  addon:
+    description: Name of the installed addon asset (the addon input), or empty
 
 runs:
   using: node24

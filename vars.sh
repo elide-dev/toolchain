@@ -45,3 +45,6 @@ STAGE1_SOURCE=${STAGE1_SOURCE:-}          # prebuilt|build; empty: prebuilt on L
 BUILD_SANITIZERS=${BUILD_SANITIZERS:-yes}
 BUILD_SANITIZER_VARIANTS=${BUILD_SANITIZER_VARIANTS:-no}
 REQUIRE_CONTAINER_CHECKS=${REQUIRE_CONTAINER_CHECKS:-no}
+# Safe C / Safe C++ add-on (stage 65, docs/safe-c.md): needs the safe-c submodule checked out
+# (update = none). CI builds it in its own job (job.safe-c.yml).
+BUILD_SAFE_C=${BUILD_SAFE_C:-no}
