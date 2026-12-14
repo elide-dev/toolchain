@@ -28,12 +28,12 @@ jobs:
             (cd "$dir" && sha256sum provenance-smoke.txt > provenance-smoke.txt.sha256)
           done
       - name: Sign test subject
-        uses: elide-dev/build-infra/actions/release-provenance@6a120ab84baf978e5123403d28bd2302841aed0f
+        uses: elide-dev/build-infra/actions/release-provenance@3eecad655ae4ed7841addfad8de7d11e1fbf33eb
         with:
           mode: attest
           rebuild: rebuilt
       - name: Verify complete fixture
-        uses: elide-dev/build-infra/actions/release-provenance@6a120ab84baf978e5123403d28bd2302841aed0f
+        uses: elide-dev/build-infra/actions/release-provenance@3eecad655ae4ed7841addfad8de7d11e1fbf33eb
         with:
           mode: verify
           signer: job.provenance-smoke.yml

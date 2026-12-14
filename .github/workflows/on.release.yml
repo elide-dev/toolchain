@@ -38,7 +38,7 @@ jobs:
           name: release-provenance
           path: evidence
       - name: Verify complete release file set
-        uses: elide-dev/build-infra/actions/release-provenance@6a120ab84baf978e5123403d28bd2302841aed0f
+        uses: elide-dev/build-infra/actions/release-provenance@3eecad655ae4ed7841addfad8de7d11e1fbf33eb
         with:
           mode: verify
           signer: job.release-build.yml
@@ -117,7 +117,7 @@ jobs:
           name: release-provenance
           path: evidence
       - name: Verify complete release file set
-        uses: elide-dev/build-infra/actions/release-provenance@6a120ab84baf978e5123403d28bd2302841aed0f
+        uses: elide-dev/build-infra/actions/release-provenance@3eecad655ae4ed7841addfad8de7d11e1fbf33eb
         with:
           mode: verify
           signer: job.release-build.yml
