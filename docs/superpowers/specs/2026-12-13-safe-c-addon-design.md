@@ -1,8 +1,8 @@
 # Safe C / Safe C++ add-on (#82)
 
 Date: 2026-12-13. Status: approved in conversation (Sam: "our own fork is on LLVM 23", ship
-in the next release, fork `elide-tools/safe-c`). ClangIR on: the builder's (Claude's) default,
-unanswered by Sam; it keeps `-fsafe-c` ownership checks.
+in the next release, fork `elide-tools/safe-c`). ClangIR on: the implementer's default, not yet
+confirmed by Sam; it keeps `-fsafe-c` ownership checks.
 
 ## Intent
 
