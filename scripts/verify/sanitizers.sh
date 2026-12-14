@@ -19,6 +19,7 @@ run_sanitizer_checks() { # ROOT TRIPLE
   if [ "$(triple_libc "$t")" = gnu ]; then
     check_sanitizer_static_policy "$root" "$t"
     check_sanitizer_shared "$root" "$t"
+    check_safestack "$root" "$t" main
   fi
   if triple_has_libfuzzer "$t"; then check_libfuzzer "$root" "$t"; fi
 }
@@ -64,6 +65,8 @@ check_sanitizer_trips() {
   tmp="$(mktemp -d)"
   if [ "$(triple_libc "$t")" = musl ]; then static=(-static); fi
   for s in $sans; do
+    # SafeStack reports nothing: check_safestack covers it.
+    [ "$s" != safestack ] || continue
     name="sanitizer $s trips $t ($label)"
     if [ "$s" = msan ] && [ ! -f "$(san_cfg_dir "$root")/$t-msan.addon.cfg" ]; then
       if "$root/bin/$t-msan-clang" -c "$SAN_FIXTURES/msan.c" -o "$tmp/m.o" 2>/dev/null; then
@@ -99,6 +102,7 @@ run_sanitizer_relocated_checks() {
   for t in $ALL_TARGETS; do
     case "$(triple_libc "$t")" in gnu) s=asan ;; musl) s=ubsan ;; *) continue ;; esac
     case " $(triple_sanitizers "$t") " in *" $s "*) check_sanitizer_trips "$moved" "$t" "$s" relocated ;; esac
+    case " $(triple_sanitizers "$t") " in *" safestack "*) check_safestack "$moved" "$t" relocated ;; esac
   done
   check_doctor_sanitizers "$moved" relocated
 }
@@ -108,6 +112,38 @@ check_doctor_sanitizers() {
   local root="$1" out name="doctor --sanitizers ($2)"
   [ -n "$(ls "$(san_cfg_dir "$root")"/*.cfg 2>/dev/null)" ] || return 0
   if out="$("$root/bin/elide-toolchain" doctor --sanitizers 2>&1)"; then pass "$name"; else fail "$name" "$(grep -m3 FAIL <<< "$out")"; fi
+}
+
+# check_safestack ROOT TRIPLE [LABEL] — SafeStack (issue #77) has no report, so three checks stand
+# in for the trip: (a) <T>-clang -fsanitize=safe-stack builds the fixture and it exits 0 (the
+# array lives on the unsafe stack); (b) canary: the same source built without the flag exits 1 and
+# prints "safestack: not applied", proving (a) exercised the runtime; (c) the safe-stack executable
+# keeps the CPU's control-flow note (linking the runtime must not clear CET/BTI).
+check_safestack() {
+  local root="$1" t="$2" label="${3:-main}" tmp rc out name
+  name="safestack $t ($label)"
+  tmp="$(mktemp -d)"
+  if ! "$root/bin/$t-clang" -g -fsanitize=safe-stack "$SAN_FIXTURES/safestack.c" -o "$tmp/on" 2>"$tmp/err"; then
+    fail "$name" "build: $(head -3 "$tmp/err" | tr '\n' ' ')"; rm -rf "$tmp"; return
+  fi
+  rc=0; out="$("$tmp/on" 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    fail "$name" "safe-stack build exited $rc: ${out:0:120}"; rm -rf "$tmp"; return
+  fi
+  if ! "$root/bin/$t-clang" -g "$SAN_FIXTURES/safestack.c" -o "$tmp/off" 2>"$tmp/err"; then
+    fail "$name" "canary build: $(head -3 "$tmp/err" | tr '\n' ' ')"; rm -rf "$tmp"; return
+  fi
+  rc=0; out="$("$tmp/off" 2>&1)" || rc=$?
+  if [ "$rc" -ne 1 ] || [[ "$out" != *"safestack: not applied"* ]]; then
+    fail "$name" "canary (no flag) exit $rc, output [${out:0:80}]; want exit 1 'safestack: not applied'"
+    rm -rf "$tmp"; return
+  fi
+  if ! cf_note_ok "$(triple_cpu "$t")" "$("$(readelf_bin)" -n "$tmp/on" 2>/dev/null)"; then
+    fail "$name" "linking the SafeStack runtime cleared the $(cf_marker_features "$(triple_cpu "$t")") property note"
+    rm -rf "$tmp"; return
+  fi
+  pass "$name"
+  rm -rf "$tmp"
 }
 
 # check_sanitizer_static_policy ROOT TRIPLE — gnu: the dynamic-only runtimes refuse -static and the

@@ -186,11 +186,12 @@ Design: [`docs/superpowers/specs/2026-10-05-sanitizer-variants-design.md`](super
 | `msan` | runtime in bundle; **add-on required** | — | — |
 | `ubsan` (standalone + minimal) | runtime in bundle | runtime, fully static | runtime (dylib) |
 | `lsan` (standalone) | runtime in bundle | — | — |
+| `safestack` (`-fsanitize=safe-stack`; runtime only, no add-on) | runtime in bundle (x86_64 and aarch64) | — | — |
 | `hwasan` | aarch64 only (kernel needs the tagged-address ABI) | — | — |
 | libFuzzer (`-fsanitize=fuzzer`) | in bundle | — | in bundle |
 | `cfi` (Clang CFI, trap mode, no runtime) | x86_64 only; **add-on required** | x86_64 only; **add-on required** | — |
 
-musl is static-only by design, and ASan/TSan/MSan/LSan need dynamic linking, so on musl only UBSan (and, on x86_64, CFI, which has no runtime) is offered: sanitize on the gnu triple. CFI is described under [Control-flow hardening](#control-flow-hardening).
+SafeStack (`libclang_rt.safestack.a`, issue #77) reports nothing: it moves address-taken locals to a separate unsafe stack, so it has no add-on and no trip fixture. The verify stage checks that the fixture lands on the unsafe stack with the flag and not without it, and that linking the runtime keeps the CET/BTI note. musl is static-only by design, and ASan/TSan/MSan/LSan need dynamic linking, so on musl only UBSan (and, on x86_64, CFI, which has no runtime) is offered: sanitize on the gnu triple. CFI is described under [Control-flow hardening](#control-flow-hardening).
 
 **Use.** `bin/<triple>-<san>-clang` / `-clang++` are wrappers that add the sanitizer to the triple's normal cfg (and, once installed, the add-on's instrumented sysroot and libc++); `share/elide-toolchain/cmake/<triple>-<san>.cmake` is the matching toolchain file. The helper sets it all up:
 

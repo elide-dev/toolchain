@@ -13,8 +13,8 @@ source "$ROOT_DIR/scripts/lib/env.sh"
 G=x86_64-unknown-linux-gnu M=x86_64-unknown-linux-musl
 
 # --- matrix -----------------------------------------------------------------------------------
-assert_eq "$(triple_sanitizers $G)" "asan lsan tsan msan ubsan"
-assert_eq "$(triple_sanitizers aarch64-unknown-linux-gnu)" "asan lsan tsan msan ubsan hwasan"
+assert_eq "$(triple_sanitizers $G)" "asan lsan tsan msan ubsan safestack"
+assert_eq "$(triple_sanitizers aarch64-unknown-linux-gnu)" "asan lsan tsan msan ubsan safestack hwasan"
 assert_eq "$(triple_sanitizers $M)" "ubsan"
 assert_eq "$(triple_sanitizers arm64-apple-darwin)" "asan tsan ubsan"
 assert_eq "$(BUILD_SANITIZERS=no triple_sanitizers $G)" ""
@@ -28,13 +28,13 @@ assert_eq "$(BUILD_SANITIZER_VARIANTS=yes all_variants)" "asan tsan msan cfi"
 assert_eq "$(BUILD_SANITIZER_VARIANTS=yes ALL_TARGETS=$M all_variants)" "cfi"
 assert_eq "$(variant_names)" "asan tsan msan cfi"
 # front-ends: runtime sanitizers plus cfi where the CPU and libc qualify, add-ons built or not
-assert_eq "$(triple_frontends $G)" "asan lsan tsan msan ubsan cfi"
+assert_eq "$(triple_frontends $G)" "asan lsan tsan msan ubsan safestack cfi"
 assert_eq "$(BUILD_SANITIZER_VARIANTS=no triple_frontends $M)" "ubsan cfi"
-assert_eq "$(triple_frontends aarch64-unknown-linux-gnu)" "asan lsan tsan msan ubsan hwasan"
+assert_eq "$(triple_frontends aarch64-unknown-linux-gnu)" "asan lsan tsan msan ubsan safestack hwasan"
 assert_eq "$(triple_frontends aarch64-unknown-linux-musl)" "ubsan"
 assert_eq "$(triple_frontends arm64-apple-darwin)" "asan tsan ubsan"
 assert_eq "$(BUILD_SANITIZERS=no triple_frontends $G)" ""
-assert_eq "$(triple_sanitizers $G)" "asan lsan tsan msan ubsan" "cfi has no runtime"
+assert_eq "$(triple_sanitizers $G)" "asan lsan tsan msan ubsan safestack" "cfi has no runtime"
 assert_eq "$(san_flag cfi)" "cfi"
 assert_ok san_is_cfi cfi
 assert_fails san_is_cfi asan
@@ -52,10 +52,17 @@ assert_eq "$(san_symbol tsan)" "__tsan_"
 assert_eq "$(san_report asan)" "heap-buffer-overflow"
 assert_contains "$(san_runtimes asan)" "asan_static"
 assert_fails san_flag bogus
-assert_eq "$(crt_sanitizers_to_build $G)" "asan;tsan;msan;ubsan_minimal"
-assert_eq "$(crt_sanitizers_to_build aarch64-unknown-linux-gnu)" "asan;tsan;msan;ubsan_minimal;hwasan"
+# safestack: runtime only (no add-on, no report); the fixture is a probe, not a bug
+assert_eq "$(san_flag safestack)" "safe-stack"
+assert_eq "$(san_runtimes safestack)" "safestack"
+assert_fails san_report safestack
+assert_fails san_cmake safestack
+assert_fails san_symbol safestack
+assert_eq "$(BUILD_SANITIZER_VARIANTS=yes triple_variants $G)" "asan tsan msan cfi" "safestack has no add-on"
+assert_eq "$(crt_sanitizers_to_build $G)" "asan;tsan;msan;ubsan_minimal;safestack"
+assert_eq "$(crt_sanitizers_to_build aarch64-unknown-linux-gnu)" "asan;tsan;msan;ubsan_minimal;safestack;hwasan"
 assert_eq "$(crt_sanitizers_to_build $M)" "ubsan_minimal"
-for s in asan tsan msan ubsan lsan hwasan; do assert_file "$ROOT_DIR/tests/fixtures/sanitizers/$s.c"; done
+for s in asan tsan msan ubsan lsan hwasan safestack; do assert_file "$ROOT_DIR/tests/fixtures/sanitizers/$s.c"; done
 
 # --- variant libc++ options stay in sync with stage 30's pass 2 (except the unwinder merge) -----
 stage30="$(sed -n '/^build_cxx_runtimes()/,/^}/p' "$ROOT_DIR/scripts/stages/30-runtimes.sh")"
@@ -400,6 +407,15 @@ for r in builtins profile memprof asan lsan ubsan_standalone ubsan_minimal stats
 : > "$rd/libclang_rt.ubsan_standalone.so"
 prune_sanitizer_runtimes "$T/prune" $M
 assert_eq "$(find "$rd" -type f -exec basename {} \; | sort | xargs)" "libclang_rt.builtins.a libclang_rt.memprof.a libclang_rt.profile.a libclang_rt.ubsan_minimal.a libclang_rt.ubsan_standalone.a"
+
+# prune keeps the safestack runtime on gnu and drops it where the matrix does not ship it
+rg="$T/prune-gnu/lib/clang/$LLVM_MAJOR/lib/$G"; mkdir -p "$rg"
+for r in builtins safestack asan; do : > "$rg/libclang_rt.$r.a"; done
+prune_sanitizer_runtimes "$T/prune-gnu" $G
+assert_eq "$(find "$rg" -type f -exec basename {} \; | sort | xargs)" "libclang_rt.asan.a libclang_rt.builtins.a libclang_rt.safestack.a"
+rm -f "$rd"/*; : > "$rd/libclang_rt.safestack.a"
+prune_sanitizer_runtimes "$T/prune" $M
+assert_eq "$(find "$rd" -type f | wc -l | tr -d ' ')" "0" "musl ships no safestack runtime"
 
 rm -rf "$T"
 finish
