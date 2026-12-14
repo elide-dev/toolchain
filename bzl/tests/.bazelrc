@@ -1,0 +1,4 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+common --enable_bzlmod
+test --test_output=errors

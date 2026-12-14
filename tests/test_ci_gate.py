@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class GateTest(unittest.TestCase):
     def test_workflow_gates(self):
-        success = {name: {'result': 'success'} for name in ('changes', 'unit', 'build', 'e2e')}
+        success = {name: {'result': 'success'} for name in ('changes', 'unit', 'bazel', 'build', 'e2e')}
         docs = {**success, 'build': {'result': 'skipped'}, 'e2e': {'result': 'skipped'}}
         cases = [('true', 'false', success, True), ('false', 'false', docs, True),
                  ('false', 'true', docs, True), ('true', 'true', docs, False),

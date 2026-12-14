@@ -1,0 +1,130 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# Hello-world C and C++ for every triple of the host's bundle, a ThinLTO link, and the
+# control-flow marker check (check.sh).
+
+load("@elide_toolchain//private:bundle.bzl", "version_newer")
+load("@elide_toolchain_bundles//:version.bzl", "TRIPLES", "VERSION")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load(":defs.bzl", "for_platform")
+
+# Marked startup objects (#78) are in bundles newer than 2026.12.2: from then on every gnu
+# executable must carry the CET (x86_64) or BTI (aarch64) note. musl libc and its startup
+# objects are unmarked by design (docs/reference.md, Control-flow hardening), so musl
+# executables are reported, not required.
+CF_NOTE_REQUIRED = {
+    "gnu": version_newer(VERSION, "2026.12.2"),
+    "musl": False,
+}
+
+PLATFORM = {
+    "aarch64-unknown-linux-gnu": "linux_aarch64_gnu",
+    "aarch64-unknown-linux-musl": "linux_aarch64_musl",
+    "arm64-apple-darwin": "darwin_arm64",
+    "x86_64-unknown-linux-gnu": "linux_x86_64_gnu",
+    "x86_64-unknown-linux-musl": "linux_x86_64_musl",
+}
+
+CF_FLAG = select({
+    "@platforms//cpu:x86_64": ["-fcf-protection=full"],
+    "@platforms//cpu:aarch64": ["-mbranch-protection=standard"],
+})
+
+cc_binary(
+    name = "hello_c",
+    srcs = ["hello.c"],
+)
+
+cc_binary(
+    name = "hello_cc",
+    srcs = ["hello.cc"],
+)
+
+# Linux: Bazel's distributed ThinLTO (the thin_lto feature). darwin has no index-only link:
+# in-process ThinLTO through copts and linkopts.
+DARWIN_LTO = select({
+    "@platforms//os:macos": ["-flto=thin"],
+    "//conditions:default": [],
+})
+
+cc_binary(
+    name = "hello_cc_thin_lto",
+    srcs = ["hello.cc"],
+    copts = DARWIN_LTO,
+    features = ["thin_lto"],
+    linkopts = DARWIN_LTO,
+)
+
+# Proves check.sh reads a note that is there: an object compiled with the control-flow flag.
+cc_library(
+    name = "cf_probe",
+    srcs = ["probe.c"],
+    copts = CF_FLAG,
+)
+
+# Proves the thin_lto feature reaches compiles: the object is LLVM bitcode.
+cc_library(
+    name = "lto_probe",
+    srcs = ["probe.c"],
+    copts = DARWIN_LTO,
+    features = ["thin_lto"],
+)
+
+[
+    filegroup(
+        name = name + "_obj",
+        srcs = [":" + name],
+        output_group = "compilation_outputs",
+    )
+    for name in ("cf_probe", "lto_probe")
+]
+
+# The host platform has no libc constraint: it resolves to the gnu toolchain (or darwin).
+# A cc_test links its deps as shared libraries.
+cc_library(
+    name = "greeting",
+    srcs = ["greeting.cc"],
+    hdrs = ["greeting.h"],
+)
+
+cc_test(
+    name = "host_default_test",
+    srcs = ["greeting_test.cc"],
+    deps = [":greeting"],
+)
+
+[
+    for_platform(
+        name = triple + "-" + target,
+        srcs = [":" + target],
+        platform = "@elide_toolchain//platforms:" + PLATFORM[triple],
+    )
+    for triple in TRIPLES
+    for target in ("hello_c", "hello_cc", "hello_cc_thin_lto", "cf_probe_obj", "lto_probe_obj")
+]
+
+[
+    sh_test(
+        name = triple + "_test",
+        srcs = ["check.sh"],
+        args = [
+            triple,
+            VERSION,
+            "1" if CF_NOTE_REQUIRED.get(triple.rsplit("-", 1)[1], False) else "0",
+            "$(rootpath @elide_toolchain_bundles//:bin/llvm-readelf)",
+            "$(rootpaths :{}-cf_probe_obj)".format(triple),
+            "$(rootpaths :{}-lto_probe_obj)".format(triple),
+            "$(rootpaths :{}-hello_c)".format(triple),
+            "$(rootpaths :{}-hello_cc)".format(triple),
+            "$(rootpaths :{}-hello_cc_thin_lto)".format(triple),
+        ],
+        data = [
+            "@elide_toolchain_bundles//:bin/llvm-readelf",
+            "@elide_toolchain_bundles//:bin/llvm-readobj",
+        ] + [":{}-{}".format(triple, t) for t in ("cf_probe_obj", "lto_probe_obj", "hello_c", "hello_cc", "hello_cc_thin_lto")],
+    )
+    for triple in TRIPLES
+]

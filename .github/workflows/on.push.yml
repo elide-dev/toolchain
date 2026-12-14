@@ -28,10 +28,14 @@ jobs:
     uses: ./.github/workflows/job.action-e2e.yml
     with:
       sanitizer-addons: true
+  bazel:
+    uses: ./.github/workflows/job.bazel-rules.yml
+    with:
+      self-hosted: true
   gate:
     name: Gate
     if: always()
-    needs: [changes, unit, build, e2e]
+    needs: [changes, unit, bazel, build, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -42,7 +46,7 @@ jobs:
           REVIEW_REQUIRED: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: |
           if [ "$FULL" = false ]; then
-            jq -e '.changes.result == "success" and .unit.result == "success" and
+            jq -e '.changes.result == "success" and .unit.result == "success" and .bazel.result == "success" and
               ([.build, .e2e] | all(.result == "skipped"))' <<< "$RESULTS"
           elif [ "$REVIEW_REQUIRED" = true ]; then
             echo '::error::Native validation requires a maintainer-reviewed branch and push; fork code and automated dependency proposals cannot allocate the persistent runner pool.'

@@ -32,6 +32,13 @@ Do not change this to `pull_request_target` plus a PR checkout. Same-repository
 write access is therefore a trust boundary; persistent runners need operational
 isolation and routine rebuilding, especially for releases.
 
+The Bazel rules job (`job.bazel-rules.yml`) runs on every PR, main push and merge-queue
+run: `bazel test //...` in `bzl/tests` against the newest published bundle, on
+GitHub-hosted linux-amd64 and linux-arm64 runners and, for same-repository non-Dependabot
+code only, on the darwin pool. It needs no native build, so `bzl/` is a maintenance-only
+path for the classifier, and the Gate requires the job in both modes. Details:
+[Bazel](bazel.md).
+
 Main and release builds include the sanitizer add-ons (asan, tsan, msan) and the cfi
 add-on; PR builds omit them. Releases
 also run fast checks before building, and require action E2E success before

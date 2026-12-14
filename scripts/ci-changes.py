@@ -14,7 +14,8 @@ FAST_FILES = {
     '.clusterfuzzlite/Dockerfile', '.clusterfuzzlite/build.sh',
     '.clusterfuzzlite/project.yaml', '.clusterfuzzlite/allocator-fuzz.cc',
 }
-FAST_PREFIXES = ('.github/', 'action/', 'tests/unit/', 'tools/best-practices')
+# bzl/ (Bazel rules) consumes published bundles and never changes what build.sh produces.
+FAST_PREFIXES = ('.github/', 'action/', 'bzl/', 'tests/unit/', 'tools/best-practices')
 
 
 def fast_path(path):

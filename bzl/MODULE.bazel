@@ -1,0 +1,14 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# Bazel rules for the Elide toolchain. The version is the newest release in
+# private/releases.bzl; scripts/gen-bazel-releases.py keeps the two in step.
+module(
+    name = "elide_toolchain",
+    version = "2026.12.2",
+    compatibility_level = 1,
+    bazel_compatibility = [">=8.0.0"],
+)
+
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_cc", version = "0.2.30")

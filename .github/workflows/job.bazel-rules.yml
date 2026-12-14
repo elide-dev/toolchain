@@ -1,0 +1,92 @@
+name: "Job - Bazel rules"
+
+# `bazel test //...` in bzl/tests against the published bundle its MODULE.bazel names (the
+# newest release in bzl/private/releases.bzl). No native build: the rules consume releases.
+
+on:
+  workflow_call:
+    inputs:
+      self-hosted:
+        description: "Also run darwin on the self-hosted pool (maintainer-reviewed code only)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  BAZELISK_VERSION: v1.31.0
+  # Bazel itself (bzl/tests/.bazelversion); bazelisk refuses a download with another hash.
+  BAZEL_SHA256_LINUX_X86_64: bc4b5efbaf8b1d85913fb0e6873e40e4d9b33244d30cbbbbcd1b7835d940f8fa
+  BAZEL_SHA256_LINUX_ARM64: db09df9fffd29e739ec45f2ce1b6e9db8c763e86e0ca95f625863c5c1846194f
+  BAZEL_SHA256_DARWIN_ARM64: ee8a797896720bbda590461ae4f9e6a20c2105eccfc6b8ca4274db0555a73ac5
+
+jobs:
+  linux:
+    name: "Bazel rules (${{ matrix.platform }})"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-amd64, runner: ubuntu-24.04, bazelisk-sha256: 37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1, bazel: LINUX_X86_64 }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm, bazelisk-sha256: 202bd85dfd6b427187ffa0cf4892dbae7796ddd37a66f69c75519260492c4aaf, bazel: LINUX_ARM64 }
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install bazelisk
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SHA256: ${{ matrix.bazelisk-sha256 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bin/bazelisk" \
+            "https://github.com/bazelbuild/bazelisk/releases/download/$BAZELISK_VERSION/bazelisk-$PLATFORM"
+          echo "$SHA256  $RUNNER_TEMP/bin/bazelisk" | shasum -a 256 -c -
+          chmod +x "$RUNNER_TEMP/bin/bazelisk"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: bazel test
+        working-directory: bzl/tests
+        env:
+          BAZEL_VAR: BAZEL_SHA256_${{ matrix.bazel }}
+        run: |
+          export BAZELISK_VERIFY_SHA256="${!BAZEL_VAR}" BAZELISK_HOME="$RUNNER_TEMP/bazelisk"
+          bazelisk --output_user_root="$RUNNER_TEMP/bazel" test //...
+
+  darwin:
+    name: "Bazel rules (darwin-arm64)"
+    # Self-hosted: never run fork or automated-dependency code here.
+    if: inputs.self-hosted
+    runs-on: darwin-arm64-cipool
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install bazelisk
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bin/bazelisk" \
+            "https://github.com/bazelbuild/bazelisk/releases/download/$BAZELISK_VERSION/bazelisk-darwin-arm64"
+          echo "c3e737c6728970d967a9b0a06d1314fe1b829224f13ffc2360b9b97dae8db0d8  $RUNNER_TEMP/bin/bazelisk" | shasum -a 256 -c -
+          chmod +x "$RUNNER_TEMP/bin/bazelisk"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: bazel test
+        working-directory: bzl/tests
+        # A fresh output root per job: the persistent runner keeps no Bazel state between runs.
+        run: |
+          export BAZELISK_VERIFY_SHA256="$BAZEL_SHA256_DARWIN_ARM64" BAZELISK_HOME="$RUNNER_TEMP/bazelisk"
+          bazelisk --output_user_root="$RUNNER_TEMP/bazel" test //...
+      - name: Clean up
+        if: always()
+        working-directory: bzl/tests
+        run: |
+          BAZELISK_HOME="$RUNNER_TEMP/bazelisk" bazelisk --output_user_root="$RUNNER_TEMP/bazel" shutdown || true
+          chmod -R u+w "$RUNNER_TEMP/bazel" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/bazel" "$RUNNER_TEMP/bazelisk"

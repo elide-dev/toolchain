@@ -19,8 +19,14 @@ class ClassificationTest(unittest.TestCase):
         self.assertFalse(CI.requires_full(['README.md', 'docs/design.MD']))
         self.assertFalse(CI.requires_full(['LICENSE', 'action/main.ts', '.github/workflows/on.push.yml']))
         self.assertFalse(CI.requires_full(['.clusterfuzzlite/allocator-fuzz.cc', '.clusterfuzzlite/build.sh']))
+        # Bazel rules consume published bundles; they do not change what build.sh produces.
+        self.assertFalse(CI.requires_full(['bzl/MODULE.bazel', 'bzl/private/repo.bzl', 'bzl/tests/hello.cc',
+                                           'bzl/tests/check.sh', 'tests/test_gen_bazel_releases.py']))
         for paths in ([], ['src/elidealloc-shim/core.cc'], ['docs/tool.py'], ['README.md', 'build.sh'],
-                      ['src/elide-toolchain'], ['llvm'], ['versions.env']):
+                      ['src/elide-toolchain'], ['llvm'], ['versions.env'],
+                      # Only the top-level bzl/ directory is exempt, not look-alikes or other Bazel files.
+                      ['bzl'], ['src/bzl/rules.bzl'], ['bzlmod/x.bzl'], ['MODULE.bazel'],
+                      ['scripts/gen-manifest.py'], ['bzl/tests/hello.cc', 'src/elide-toolchain']):
             with self.subTest(paths=paths):
                 self.assertTrue(CI.requires_full(paths))
 

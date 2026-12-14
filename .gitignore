@@ -5,3 +5,8 @@ dist/
 
 __pycache__/
 *.pyc
+
+# Bazel (bzl/tests): output symlinks and the local lockfile
+/bzl/tests/bazel-*
+/bzl/tests/MODULE.bazel.lock
+/bzl/MODULE.bazel.lock

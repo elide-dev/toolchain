@@ -1,0 +1,21 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# The C library a Linux target links: gnu (glibc 2.17 floor) or musl. Platforms that do not
+# say are gnu, so the host platform selects the gnu toolchain.
+
+package(default_visibility = ["//visibility:public"])
+
+constraint_setting(
+    name = "libc",
+    default_constraint_value = ":gnu",
+)
+
+constraint_value(
+    name = "gnu",
+    constraint_setting = ":libc",
+)
+
+constraint_value(
+    name = "musl",
+    constraint_setting = ":libc",
+)

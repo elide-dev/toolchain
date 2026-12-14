@@ -28,7 +28,7 @@ if [ -z "$filter" ] && command -v shellcheck >/dev/null 2>&1; then
   echo "shellcheck"
   cd "$ROOT_DIR" || exit 1
   bash_files=$(ls build.sh scripts/*.sh scripts/lib/*.sh scripts/stages/*.sh scripts/components/*.sh \
-    scripts/verify/*.sh tests/run.sh tests/lib/*.sh tests/unit/*.sh tests/stages/*.sh 2>/dev/null)
+    scripts/verify/*.sh tests/run.sh tests/lib/*.sh tests/unit/*.sh tests/stages/*.sh bzl/tests/*.sh 2>/dev/null)
   # shellcheck disable=SC2086
   shellcheck -x $bash_files || failed=1
   sh_files=$(ls src/elide-toolchain src/shims/musl-gcc 2>/dev/null || true)
