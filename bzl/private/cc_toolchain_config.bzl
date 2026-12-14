@@ -76,8 +76,11 @@ def _impl(ctx):
         feature(
             name = "thin_lto",
             flag_sets = [
+                # Compiles and the index-only link only: -flto=thin on the final native link
+                # would turn on the bundle's fat-LTO default and LTO-compile archive bitcode the
+                # index step never saw (it used their native members).
                 flag_set(
-                    actions = [ACTION_NAMES.c_compile, ACTION_NAMES.cpp_compile] + _LINK + _LTO_INDEX,
+                    actions = [ACTION_NAMES.c_compile, ACTION_NAMES.cpp_compile] + _LTO_INDEX,
                     flag_groups = [
                         flag_group(flags = ["-flto=thin"]),
                         flag_group(

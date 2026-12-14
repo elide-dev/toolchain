@@ -117,6 +117,15 @@ class ResolveTest(unittest.TestCase):
         with self.assertRaisesRegex(StarlarkFail, 'no sha256 for elide-toolchain 2099.1.0 linux-arm64'):
             self.bundle['bundle_sha256'](self.releases, '2099.1.0', 'linux-arm64', {'linux-amd64': '7' * 64})
 
+    def test_explicit_sha256_must_be_a_sha256(self):
+        # An empty or malformed hash would reach download_and_extract unverified (TOFU).
+        for bad in ('', 'abc', '7' * 63, '7' * 65, 'A' * 64, 'g' * 64, ' ' + '7' * 63, 'sha256-' + '7' * 57):
+            with self.subTest(sha256=bad):
+                with self.assertRaisesRegex(StarlarkFail, 'not a SHA-256'):
+                    self.bundle['bundle_sha256'](self.releases, '2026.12.2', 'linux-amd64', {'linux-amd64': bad})
+        with self.assertRaisesRegex(StarlarkFail, 'not a SHA-256'):
+            self.bundle['bundle_sha256']({'2026.12.2': {'linux-amd64': ''}}, '2026.12.2', 'linux-amd64', {})
+
     def test_urls_prefer_github_then_mirror(self):
         urls = self.bundle['bundle_urls']('2026.12.2', 'linux-amd64', [])
         asset = 'elide-toolchain-2026.12.2-linux-amd64.tar.xz'

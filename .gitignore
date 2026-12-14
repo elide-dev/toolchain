@@ -6,7 +6,7 @@ dist/
 __pycache__/
 *.pyc
 
-# Bazel (bzl/tests): output symlinks and the local lockfile
+# Bazel: output symlinks, and the rules module's own lockfile (it is never the root module in
+# CI). bzl/tests/MODULE.bazel.lock is committed: it pins the BCR registry file hashes.
 /bzl/tests/bazel-*
-/bzl/tests/MODULE.bazel.lock
 /bzl/MODULE.bazel.lock

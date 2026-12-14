@@ -73,7 +73,7 @@ sandboxed and remote actions do not depend on where the bundle was extracted.
 | Feature | Default | Effect |
 | --- | --- | --- |
 | `opt`, `dbg`, `fastbuild` | by `-c` | `opt`: `-O2 -DNDEBUG`, function/data sections, `--gc-sections` (macOS `-dead_strip`); `dbg`: `-g -O0` |
-| `thin_lto` | off | Linux only: Bazel's distributed ThinLTO (`-flto=thin`, an index-only link, a backend compile per object) |
+| `thin_lto` | off | Linux only: Bazel's distributed ThinLTO: `-flto=thin` compiles, an index-only link, a backend compile per object, then a native final link without `-flto` |
 | `fat_lto_link` | off | `-Wl,--fat-lto-objects` on links: for links that are LTO only through bitcode inputs (Rust `-Clinker-plugin-lto`) |
 | `static_link_cpp_runtimes` | on (Linux) | libc++, libc++abi and libunwind (static archives) are explicit link inputs |
 | `fully_static_link` | on (musl) | `-static` on executables; disable with `features = ["-fully_static_link"]` |
@@ -126,10 +126,18 @@ triple of the host bundle and runs `check.sh`, which:
   musl are reported, not required: musl libc and its startup objects are unmarked.
 
 The `job.bazel-rules.yml` CI job runs it on GitHub-hosted linux-amd64 and linux-arm64 runners and,
-for maintainer-reviewed code only, on the darwin pool. Locally:
+for maintainer-reviewed code only, on the darwin pool. Pull requests and the merge queue run it
+when `scripts/ci-changes.py` selects it (`bzl/`, the job's workflow, the releases generator and
+its test); every main push runs it. Locally:
 
 ```sh
 cd bzl/tests && bazelisk test //...
 ```
 
-The first run downloads and extracts one bundle (about 1 GB).
+The first run downloads and extracts one bundle (about 1 GB). `thin_lto_link_test` (an
+analysis test) checks the action arguments: `-flto=thin` and `thinlto-index-only` on the
+index-only link, neither `-flto=thin` nor a fat-LTO option on the final native link.
+
+`bzl/tests/MODULE.bazel.lock` is committed: it records the hash of every Bazel Central
+Registry file the test workspace resolves, and Bazel refuses a registry file that does not
+match. Commit the lockfile changes that a dependency bump produces.

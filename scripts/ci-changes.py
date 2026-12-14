@@ -25,6 +25,21 @@ def fast_path(path):
             or path == 'tests/best-practices.test.ts')
 
 
+# What the Bazel rules job (job.bazel-rules.yml) exercises. It tests published bundles, so native
+# inputs alone do not select it; main pushes run it regardless.
+BAZEL_FILES = {'.github/workflows/job.bazel-rules.yml', 'scripts/gen-bazel-releases.py',
+               'tests/test_gen_bazel_releases.py'}
+
+
+def bazel_path(path):
+    return path.startswith('bzl/') or path in BAZEL_FILES
+
+
+def requires_bazel(paths):
+    """Path-only: an empty or unknown diff runs the job."""
+    return not paths or any(bazel_path(path) for path in paths)
+
+
 def requires_full(paths):
     """Path-only conservative classifier, before exact-content checks."""
     return not paths or any(not fast_path(path) for path in paths)
@@ -55,8 +70,12 @@ def without_notice(content):
     return b''.join(lines)
 
 
+def changed(base, head):
+    return [p for p in git('diff', '--name-only', '--no-renames', '-z', base, head).decode().split('\0') if p]
+
+
 def classify(base, head):
-    paths = [p for p in git('diff', '--name-only', '--no-renames', '-z', base, head).decode().split('\0') if p]
+    paths = changed(base, head)
     if not paths:
         return True
     # Exact reviewed packaging-only changes are recorded by old/new blob IDs.
@@ -83,12 +102,15 @@ def classify(base, head):
 
 def main():
     base, head = os.environ.get('DIFF_BASE', ''), os.environ.get('DIFF_HEAD', '')
-    full = True
+    full = bazel = True
     if base and head and set(base) != {'0'}:
         full = classify(base, head)
+        bazel = requires_bazel(changed(base, head))
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         output.write(f'full={str(full).lower()}\n')
+        output.write(f'bazel={str(bazel).lower()}\n')
     print('Full native validation required' if full else 'Maintenance-only change: fast tests, hygiene and Gate remain active')
+    print('Bazel rules job selected' if bazel else 'Bazel rules unchanged: job skipped on PRs and in the merge queue')
 
 
 if __name__ == '__main__':

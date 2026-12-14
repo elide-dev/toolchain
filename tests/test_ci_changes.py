@@ -30,6 +30,17 @@ class ClassificationTest(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertTrue(CI.requires_full(paths))
 
+    def test_bazel_paths(self):
+        for paths in ([], ['bzl/MODULE.bazel'], ['README.md', 'bzl/tests/check.sh'],
+                      ['.github/workflows/job.bazel-rules.yml'], ['scripts/gen-bazel-releases.py'],
+                      ['tests/test_gen_bazel_releases.py']):
+            with self.subTest(paths=paths):
+                self.assertTrue(CI.requires_bazel(paths))
+        for paths in (['README.md'], ['src/elide-toolchain', 'build.sh'], ['bzlmod/x.bzl'], ['src/bzl/a.bzl'],
+                      ['.github/workflows/on.pr.yml']):
+            with self.subTest(paths=paths):
+                self.assertFalse(CI.requires_bazel(paths))
+
     def test_real_git_history(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -58,26 +69,30 @@ class ClassificationTest(unittest.TestCase):
             initial = commit()
             (root / 'code.py').rename(root / 'example.md')
             renamed = commit()
-            self.assertEqual(classify(initial, renamed), (0, 'full=true\n'))
+            self.assertEqual(classify(initial, renamed), (0, 'full=true\nbazel=false\n'))
             (root / 'a\nfile.md').write_text('documentation\n')
             docs = commit()
-            self.assertEqual(classify(renamed, docs), (0, 'full=false\n'))
-            self.assertEqual(classify(docs, docs), (0, 'full=true\n'))
-            self.assertEqual(classify('0' * 40, docs), (0, 'full=true\n'))
-            self.assertEqual(classify('', ''), (0, 'full=true\n'))
+            self.assertEqual(classify(renamed, docs), (0, 'full=false\nbazel=false\n'))
+            self.assertEqual(classify(docs, docs), (0, 'full=true\nbazel=true\n'))
+            self.assertEqual(classify('0' * 40, docs), (0, 'full=true\nbazel=true\n'))
+            self.assertEqual(classify('', ''), (0, 'full=true\nbazel=true\n'))
             (root / 'native.c').write_text('int main(void) { return 0; }\n')
             native = commit()
             (root / 'native.c').write_text('// Copyright the Elide Toolchain contributors.\n'
                                          '// SPDX-License-Identifier: Apache-2.0 OR MIT\n'
                                          'int main(void) { return 0; }\n')
             notice = commit()
-            self.assertEqual(classify(native, notice), (0, 'full=false\n'))
+            self.assertEqual(classify(native, notice), (0, 'full=false\nbazel=false\n'))
             (root / 'native.c').write_text((root / 'native.c').read_text().replace('return 0', 'return 1'))
             changed = commit()
-            self.assertEqual(classify(notice, changed), (0, 'full=true\n'))
+            self.assertEqual(classify(notice, changed), (0, 'full=true\nbazel=false\n'))
             (root / 'native.c').chmod(0o755)
             mode = commit()
-            self.assertEqual(classify(changed, mode), (0, 'full=true\n'))
+            self.assertEqual(classify(changed, mode), (0, 'full=true\nbazel=false\n'))
+            (root / 'bzl').mkdir()
+            (root / 'bzl' / 'MODULE.bazel').write_text('module(name = "x")\n')
+            rules = commit()
+            self.assertEqual(classify(mode, rules), (0, 'full=false\nbazel=true\n'))
             code, output = classify('missing-revision', docs)
             self.assertNotEqual(code, 0)
             self.assertEqual(output, '')

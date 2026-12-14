@@ -54,13 +54,19 @@ def bundle_urls(version, platform, urls):
         out.append(template.replace("{version}", version).replace("{asset}", asset))
     return out
 
+def _checked_sha256(sha, version, platform):
+    # An empty hash would make download_and_extract skip verification.
+    if len(sha) != 64 or sha.strip("0123456789abcdef") != "":
+        fail("sha256 for elide-toolchain {} {} is not a SHA-256 (64 lowercase hex digits): {}".format(version, platform, repr(sha)))
+    return sha
+
 def bundle_sha256(releases, version, platform, sha256):
     """The bundle's SHA-256: explicit `sha256` ({platform: hash}) first, then releases.bzl. Never TOFU."""
-    if platform in sha256:
-        return sha256[platform]
     known = releases.get(version, {})
+    if platform in sha256:
+        return _checked_sha256(sha256[platform], version, platform)
     if platform in known:
-        return known[platform]
+        return _checked_sha256(known[platform], version, platform)
     fail(("no sha256 for elide-toolchain {} {}: releases.bzl does not list it; pass " +
           "toolchain.bundle(version = \"{}\", sha256 = {{\"{}\": \"<sha256>\"}}) " +
           "from the release's {}.sha256 asset").format(version, platform, version, platform, asset_name(version, platform)))

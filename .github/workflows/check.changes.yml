@@ -5,6 +5,9 @@ name: Classify changes
     outputs:
       full:
         value: ${{ jobs.changes.outputs.full }}
+      bazel:
+        description: "The Bazel rules job's inputs changed (bzl/, its workflow, the releases generator)"
+        value: ${{ jobs.changes.outputs.bazel }}
 
 permissions:
   contents: read
@@ -15,6 +18,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       full: ${{ steps.diff.outputs.full }}
+      bazel: ${{ steps.diff.outputs.bazel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

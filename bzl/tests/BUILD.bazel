@@ -10,6 +10,7 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":defs.bzl", "for_platform")
+load(":lto_test.bzl", "thin_lto_link_test")
 
 # Marked startup objects (#78) are in bundles newer than 2026.12.2: from then on every gnu
 # executable must carry the CET (x86_64) or BTI (aarch64) note. musl libc and its startup
@@ -56,6 +57,13 @@ cc_binary(
     copts = DARWIN_LTO,
     features = ["thin_lto"],
     linkopts = DARWIN_LTO,
+)
+
+# Distributed ThinLTO (Linux): -flto=thin on the index-only link, not on the final native link.
+thin_lto_link_test(
+    name = "thin_lto_link_test",
+    target_compatible_with = ["@platforms//os:linux"],
+    target_under_test = ":hello_cc_thin_lto",
 )
 
 # Proves check.sh reads a note that is there: an object compiled with the control-flow flag.
