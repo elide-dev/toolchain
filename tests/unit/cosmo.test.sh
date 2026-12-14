@@ -145,7 +145,8 @@ gx=libexec/gcc/x86_64-linux-cosmo/16.2.0 ga=libexec/gcc/aarch64-linux-cosmo/16.2
 mkcosmocc() { # EXTRA_SPEC...
   mkzip "$Z/cosmocc-$COSMOCC_VERSION.zip" \
     'bin/cosmocc:755:#!/bin/sh\nuse_gcc\n' 'bin/cosmoc++:777:->cosmocc' "bin/mktemper:644:$ape" \
-    "bin/tlscc:644:$ape" "bin/gmake:755:$ape" "bin/ctags:644:$ape" "libexec/clang:644:$ape" \
+    "bin/tlscc:644:$ape" "bin/gmake:755:$ape" "bin/ctags:644:$ape" "bin/clang-format:755:$ape" \
+    "libexec/clang:644:$ape" "x86_64-linux-cosmo/lib/libc.a:644:!<arch>" \
     "bin/x86_64-linux-cosmo-gcc:644:$ape" "bin/x86_64-linux-cosmo-c++:644:$ape" "$gx/ld:644:$ape" \
     "bin/aarch64-linux-cosmo-gcc:644:$ape" "$ga/ld:644:$ape" "bin/ape-m1.c:644:int main;" \
     'x86_64-linux-cosmo/lib/crt.o:644:\x7fELF' 'LICENSE.gpl3:644:GPL' 'README.md:644:readme' "$@"
@@ -175,7 +176,8 @@ assert_eq "$(cat "$A/bin/x86_64-linux-cosmo-gcc")" "${ape}gcc" "the overlay repl
 assert_eq "$(cat "$A/$gx/ld")" "${ape}ld" "the overlay replaces cosmocc's ld"
 assert_ok test -x "$A/$gx/ld.bfd"
 assert_ok test -x "$A/bin/aarch64-linux-cosmo-g++"
-for f in bin/x86_64-linux-cosmo-cpp bin/x86_64-linux-cosmo-gcc-ar bin/gmake bin/ctags; do
+assert_ok test -e "$A/x86_64-linux-cosmo/lib/libc.a"   # Cosmopolitan's own, not overlaid
+for f in bin/x86_64-linux-cosmo-cpp bin/x86_64-linux-cosmo-gcc-ar bin/gmake bin/ctags bin/clang-format; do
   assert_fails test -e "$A/$f"
 done
 assert_contains "$(cat "$A/libexec/clang")" "--no-default-config" "libexec/clang is the wrapper"
@@ -191,6 +193,13 @@ mkcosmocc "bin/x86_64-linux-cosmo-extra:644:$ape"
 asm "$T/tree2"; rc=$?
 assert_eq "$rc" 1 "an unreplaced GCC/binutils file fails the stage"
 assert_contains "$(cat "$T/asm.err")" "bin/x86_64-linux-cosmo-extra"
+# ... including binutils' <arch>-linux-cosmo/bin and lib/ldscripts tool dirs.
+for extra in x86_64-linux-cosmo/bin/ld aarch64-linux-cosmo/bin/as x86_64-linux-cosmo/lib/ldscripts/elf_x86_64.x; do
+  mkcosmocc "$extra:644:$ape"
+  asm "$T/tree2-${extra//\//_}"; rc=$?
+  assert_eq "$rc" 1 "an unreplaced $extra fails the stage"
+  assert_contains "$(cat "$T/asm.err")" "$extra"
+done
 mkcosmocc
 # A patch that no longer applies fails the stage.
 sed -i.bak 's/^-use_gcc$/-use_clang/' "$T/patches/cosmocc/0001-test.patch"
@@ -297,6 +306,10 @@ printf '#!/bin/sh\n' > "$C/bin/gmake"; vpack; out="$(vrun)"; rc=$?
 assert_eq "$rc" 1 "a shipped GNU make is a failure"
 assert_contains "$out" "bin/gmake-shipped"
 rm "$C/bin/gmake"; vpack
+printf '#!/bin/sh\n' > "$C/bin/clang-format"; vpack; out="$(vrun)"; rc=$?
+assert_eq "$rc" 1 "a shipped superconfigure clang-format is a failure"
+assert_contains "$out" "bin/clang-format-shipped"
+rm "$C/bin/clang-format"; vpack
 echo 0000 > "$V/dist/$(cosmo_asset_name).sha256"
 assert_fails vrun
 finish

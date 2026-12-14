@@ -4,13 +4,16 @@
 # Stage 66: the Cosmopolitan add-on (docs/cosmo.md, issue #81). Off unless BUILD_COSMO=yes.
 # Repackages the pinned cosmocc 5.1.0 zip with no compiler build: its GCC/binutils are replaced by
 # superconfigure z0.0.70's x86_64-gcc.zip and aarch64-gcc.zip (pinned by cosmopolitan 5.1.0's own
-# tool/cosmocc/package.sh), its GNU make and ctags are dropped, its clang is replaced by a wrapper to
+# tool/cosmocc/package.sh), its GNU make, ctags and clang-format are dropped, its clang is replaced by a wrapper to
 # the bundle's clang (src/cosmo/clang-wrapper), and src/patches/cosmocc is applied. The result goes
 # under libexec/cosmocc with the bin/cosmocc and bin/cosmoc++ front-ends and share/cosmo (metadata,
 # licenses), and $DIST_DIR/<name>-<ver>-<os>-<arch>-cosmo.tar.xz (+ .sha256) is written.
 # Self-contained: it reads nothing the main stages build, so `BUILD_COSMO=yes ./build.sh --only
 # 66-cosmo` works from a bare checkout. The corresponding sources are written by
 # scripts/cosmo-sources.sh (a release asset of their own).
+
+# The GCC/binutils paths of cosmocc the z0.0.70 overlay must replace (see cosmo_assemble_tree).
+COSMO_OVERLAID='^(bin/[a-z0-9_]+-linux-cosmo-|[a-z0-9_]+-linux-cosmo/(bin|lib/ldscripts)/|libexec/gcc/|lib/gcc/.*\.(a|o|so)$)'
 
 stage_applies() { cosmo_enabled; }
 
@@ -42,20 +45,24 @@ cosmo_assemble_tree() {
   # Info-ZIP warns that it cannot chmod symlinks on Linux; the link targets carry the modes.
   unzip -q "$cache/cosmocc-$COSMOCC_VERSION.zip" -d "$tree" 2> >(grep -v 'lchmod' >&2 || true)
   # Every GCC/binutils file of cosmocc 5.1.0 must be replaced by the overlay (their sources are the
-  # ones published); fail closed if upstream ships one the z0.0.70 zips do not.
-  kept="$(cd "$tree" && find bin libexec/gcc lib/gcc \( -type f -o -type l \) 2>/dev/null |
-            grep -E '^(bin/[a-z0-9_]+-linux-cosmo-|libexec/gcc/|lib/gcc/.*\.(a|o|so)$)' | sort)"
+  # ones published); fail closed if upstream ships one the z0.0.70 zips do not. That covers the
+  # <arch>-linux-cosmo-* drivers and binutils in bin/, GCC's libexec/gcc and lib/gcc archives and
+  # objects, and binutils' <arch>-linux-cosmo/bin and lib/ldscripts tool dirs (5.1.0 ships none;
+  # the rest of <arch>-linux-cosmo/lib is Cosmopolitan's own libc, libcxx and crt).
+  kept="$(cd "$tree" && find bin libexec/gcc lib/gcc ./*-linux-cosmo \( -type f -o -type l \) 2>/dev/null |
+            sed 's#^\./##' | { grep -E "$COSMO_OVERLAID" || true; } | LC_ALL=C sort)"
   for f in x86_64 aarch64; do
     log "overlaying superconfigure $COSMO_SUPERCONFIGURE_TAG $f-gcc.zip"
     unzip -q -o "$cache/$f-gcc-$COSMO_SUPERCONFIGURE_TAG.zip" -d "$tree"
-    kept="$(comm -23 <(printf '%s\n' "$kept") \
-              <(unzip -Z1 "$cache/$f-gcc-$COSMO_SUPERCONFIGURE_TAG.zip" | sort))"
+    kept="$(LC_ALL=C comm -23 <(printf '%s\n' "$kept") \
+              <(unzip -Z1 "$cache/$f-gcc-$COSMO_SUPERCONFIGURE_TAG.zip" | LC_ALL=C sort))"
   done
   [ -z "${kept//[[:space:]]/}" ] || die "cosmocc ships GCC/binutils files the overlay does not replace: $(xargs <<< "$kept")"
   # As cosmopolitan's tool/cosmocc/package.sh trims the same zips.
   rm -f "$tree"/bin/*-cpp "$tree"/bin/*-gcc-* "$tree"/bin/*-gprof "$tree"/bin/*-strings
-  # GNU make and ctags (GPL, built from the cosmopolitan tree) are not part of the add-on.
-  rm -f "$tree/bin/gmake" "$tree/bin/ctags"
+  # GNU make and ctags (GPL, built from the cosmopolitan tree) and clang-format (from superconfigure's
+  # LLVM, which is not redistributed; the bundle has its own) are not part of the add-on.
+  rm -f "$tree/bin/gmake" "$tree/bin/ctags" "$tree/bin/clang-format"
   rm -f "$tree/libexec/clang"
   install -m 0755 "$ROOT_DIR/src/cosmo/clang-wrapper" "$tree/libexec/clang"
   apply_patches cosmocc "$tree"

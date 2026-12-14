@@ -84,7 +84,7 @@ check_cosmo_layout() {
            bin/mktemper bin/tlscc bin/apelink bin/fixupobj; do
     [ -x "$c/$f" ] || bad="$bad $f"
   done
-  for f in bin/gmake bin/ctags; do [ ! -e "$c/$f" ] || bad="$bad $f-shipped"; done
+  for f in bin/gmake bin/ctags bin/clang-format; do [ ! -e "$c/$f" ] || bad="$bad $f-shipped"; done
   grep -q 'LD_X86_64' "$c/bin/cosmocc" || bad="$bad bin/cosmocc-unpatched"
   for f in LICENSE.gpl2 LICENSE.gpl3 LICENSE.lgpl2 LICENSE.lgpl3 LICENSE.cosmopolitan; do
     [ -s "$root/share/cosmo/licenses/$f" ] || bad="$bad licenses/$f"

@@ -18,6 +18,8 @@ cosmo_sources_main() {
   local dist="${1:-$DIST_DIR}" name dir f url sha archive work
   name="$(cosmo_sources_asset_name)"; name="${name%.tar.xz}"
   work="$(mktemp -d)"
+  # shellcheck disable=SC2064 # expand $work now: it is local to this function
+  trap "rm -rf '$work'" EXIT
   dir="$work/$name"
   mkdir -p "$dir" "$dist"
   {

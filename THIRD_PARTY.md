@@ -44,7 +44,8 @@ GCC 16.2 and GNU binutils 2.47 (GPL-3.0-or-later), statically linked with GMP, M
 (LGPL-3.0-or-later) and ISL (MIT), are taken from superconfigure `z0.0.70`'s
 `x86_64-gcc.zip` and `aarch64-gcc.zip` (the SHA-256s cosmopolitan 5.1.0's
 `tool/cosmocc/package.sh` pins) in place of the compilers inside the cosmocc zip; cosmocc's
-GPL/LGPL texts ship under `share/cosmo/licenses/`. GNU make and ctags are removed. Each release
+GPL/LGPL texts ship under `share/cosmo/licenses/`. GNU make, ctags and the clang-format built
+from superconfigure's LLVM are removed. Each release
 publishes `elide-toolchain-<ver>-cosmo-sources.tar.xz` with the corresponding sources, each pinned by
 SHA-256 in `versions.env` (`COSMO_SRC_*`): superconfigure at tag `z0.0.70`
 (commit `d3b8ea81208f3985a6cae3f796e1b54cb0d5879f`; build recipes and the binutils patch
@@ -58,7 +59,10 @@ branch without recording a commit or checksum. `87d91c9` is the branch's only pu
 zips' 17:10Z upload). The binutils binaries carry 07:53; the binutils patch level is taken to be
 `compiler/binutils/minimal.diff` at the tag, since the only later change to it (commit `5187b806`,
 a Windows mmap fix) was committed on 2026-12-13, after the zips were published. The bundle's clang
-replaces the clang cosmocc ships; nothing of superconfigure's LLVM is redistributed.
+replaces the clang cosmocc ships; nothing of superconfigure's LLVM is redistributed. The
+superconfigure and gcc pins are GitHub-generated `archive/<sha>.tar.gz` tarballs. GitHub may change
+their bytes without changing their tree, so a checksum mismatch fails the sources step closed.
+Re-pin only after confirming that the extracted tree is unchanged (docs/cosmo.md).
 
 Package metadata preserves first-party license texts and the LLVM notices already
 collected by stage 90. A complete per-component distribution notice and source-offer

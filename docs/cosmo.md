@@ -41,6 +41,13 @@ cosmocc -O2 -o hello hello.c                # upstream's default: GCC 16.2
 - **One-step builds:** upstream 5.1.0 silently compiles with GCC whenever the same call also links
   (`cosmocc -mclang -o prog prog.c`). The add-on carries `src/patches/cosmocc/` so that `-mclang`
   compiles with clang in every mode.
+- **One-step `-mclang` links through GCC.** In `cosmocc -mclang -o prog prog.c` every flag reaches
+  both the clang compile and the GCC link driver. Clang-only flags such as `-flto`, `-mllvm …` or
+  `-fsanitize=…` therefore break or are misread at the link. Compile with `-c` and link separately
+  without them, or avoid them: LTO and sanitizers are not supported with Cosmopolitan here.
+- **Use the front-ends.** `bin/cosmocc` and `bin/cosmoc++` refuse an add-on from another release
+  and a path containing a space. Calling `libexec/cosmocc/bin/cosmocc` directly skips those checks,
+  and a skewed add-on then compiles with a clang it was not verified against.
 - **`-fportcosmo` is GCC-only here.** superconfigure's own clang carries that patch; the bundle's
   clang does not, and `-mclang` never passes the flag.
 - **No spaces in paths.** cosmocc cannot handle a toolchain path, `TMPDIR` or argument that contains
@@ -73,7 +80,8 @@ Stage 66 (`BUILD_COSMO=yes`) builds no compiler:
 3. It applies cosmopolitan's own trims (`*-cpp`, `*-gcc-*`, `*-gprof`, `*-strings`), drops
    `gmake` and `ctags` (GPL tools built from the cosmopolitan tree), replaces `libexec/clang`
    with the wrapper, applies `src/patches/cosmocc/`, and sets the executable bit on every APE, ELF
-   and script under `bin/` and `libexec/`.
+   and script under `bin/` and `libexec/`. The stage also drops `bin/clang-format`, which was built
+   from superconfigure's LLVM; the bundle ships its own `bin/clang-format`.
 
 The corresponding sources of the shipped GPL/LGPL binaries are published once per release as
 `elide-toolchain-<ver>-cosmo-sources.tar.xz` (`scripts/cosmo-sources.sh`). It contains:
@@ -85,6 +93,16 @@ The corresponding sources of the shipped GPL/LGPL binaries are published once pe
 
 Each file is pinned by SHA-256 in `versions.env`. How these sources are bound to the binaries is
 inferred, not attested upstream; see [THIRD_PARTY.md](../THIRD_PARTY.md).
+
+The superconfigure and gcc pins are GitHub `archive/<sha>.tar.gz` tarballs. GitHub generates these on
+request and has changed their bytes before, without any change to the tree. If that happens, the
+sources step fails closed on the checksum and nothing is published.
+
+To fix it:
+1. Download the new tarball.
+2. Confirm that its extracted tree matches the old one. Compare against `git archive` of the same
+   commit, or `diff -r` against the previously published tarball.
+3. Update `COSMO_SRC_SUPERCONFIGURE_SHA256` or `COSMO_SRC_GCC_SHA256`.
 
 ## Verification
 
