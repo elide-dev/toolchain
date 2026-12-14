@@ -47,6 +47,7 @@ Stages:
 | 50 | `components` | Build each enabled component per triple with the bundle's own `<triple>-clang`, installing `.pc` files |
 | 55 | `rust` | Download the official Rust toolchain named by `rustversion` (checksummed: rustc and cargo for the host, std for every bundle triple) and install it unmodified under `rust/`, without docs |
 | 60 | `sanitizer-addons` | With `BUILD_SANITIZER_VARIANTS=yes`: per sanitizer (asan/tsan/msan, gnu) and for cfi (x86_64 gnu and musl), instrumented libc++ and components and the `sysroot/<triple>+<san>` farm |
+| 65 | `safe-c` | With `BUILD_SAFE_C=yes` only: the Safe C add-on's clang from the `safe-c` submodule (MLIR + ClangIR), compiled with the released bundle `SAFE_C_BUILD_BUNDLE` (Linux) or Xcode (macOS), with its front-ends, packaged as `…-safe-c.tar.xz`; see [Safe C add-on](safe-c.md) |
 | 90 | `package` | Helper CLI, cfgs, shims, CMake files, manifest and SBOM; strip; `tar -cJf` plus `.sha256`; one archive per sanitizer add-on |
 | 95 | `verify` | Run every check (see Verification) against a fresh extraction of the archive |
 
@@ -58,6 +59,7 @@ Stages:
 - `USE_CCACHE`, `USE_SCCACHE`, `STAGE1_SOURCE` (see Build speed), `REQUIRE_CONTAINER_CHECKS` (fail instead of skip when docker is missing), `REQUIRE_LBR` (fail instead of skip when the live Propeller check finds no LBR/SPE).
 - Local patches live in `src/patches/<component>/`. Stage 00 un-applies them before its clean-submodule check, and the stages that build a component apply them again.
 - Sanitizers: `BUILD_SANITIZERS` (runtimes and libFuzzer in the bundle, default yes), `BUILD_SANITIZER_VARIANTS` (add-on archives, default no; CI sets yes on push to `main` and on release).
+- Safe C: `BUILD_SAFE_C` (stage 65, default no; needs `git submodule update --init --depth=1 --checkout safe-c`). A full build with it off stamps stage 65 as done, so build the add-on with `BUILD_SAFE_C=yes ./build.sh --only 65-safe-c`.
 
 > [!IMPORTANT]
 > Switching providers (zlib vs zlib-ng, OpenSSL vs AWS-LC) or disabling components requires `./build.sh --clean`. Otherwise stale archives and shared objects already in the sysroot shadow the new ones.

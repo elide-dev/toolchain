@@ -208,6 +208,26 @@ assert_fails "$H" addon
 assert_fails "$H" addon list
 assert_fails "$H" sanitizers --target aarch64-unknown-linux-gnu
 
+# addon install safe-c (docs/safe-c.md): any bundle platform, version-checked, checksum by default
+SC="$T/sc"; mkdir -p "$SC/elide-toolchain/share/safe-c" "$SC/elide-toolchain/libexec/safe-c/bin" "$SC/elide-toolchain/bin"
+printf '{\n  "addon": "safe-c",\n  "version": "1999.1.0"\n}\n' > "$SC/elide-toolchain/share/safe-c/safe-c.addon.json"
+printf '#!/bin/sh\n' > "$SC/elide-toolchain/libexec/safe-c/bin/clang"; chmod +x "$SC/elide-toolchain/libexec/safe-c/bin/clang"
+cp "$ROOT_DIR/src/safe-c/safecc" "$SC/elide-toolchain/bin/safecc"
+tar -C "$SC" -cJf "$T/safe-c-old.tar.xz" elide-toolchain
+assert_contains "$("$H" addon install safe-c --from "$T/safe-c-old.tar.xz" --no-verify 2>&1 || true)" "1999.1.0"
+assert_fails test -e "$B/libexec/safe-c"
+printf '{\n  "addon": "safe-c",\n  "version": "2026.10.0"\n}\n' > "$SC/elide-toolchain/share/safe-c/safe-c.addon.json"
+tar -C "$SC" -cJf "$T/safe-c.tar.xz" elide-toolchain
+assert_fails "$H" addon install safe-c --from "$T/safe-c.tar.xz"     # no .sha256
+assert_fails "$H" addon install safe-c --from "$T/tsan.tar.xz" --no-verify   # not the safe-c add-on
+assert_fails test -e "$B/libexec/safe-c"
+(cd "$T" && sha256sum safe-c.tar.xz > safe-c.tar.xz.sha256)
+assert_contains "$("$H" addon install safe-c --from "$T/safe-c.tar.xz")" "installed safe-c add-on"
+assert_ok test -x "$B/libexec/safe-c/bin/clang"
+assert_ok test -x "$B/bin/safecc"
+assert_contains "$("$H" addon install 2>&1 || true)" "safe-c"
+rm -rf "$B/libexec/safe-c" "$B/share/safe-c" "$B/bin/safecc"
+
 # --- cfi (spec 2026-12-11 §4.4): no runtime, needs its add-on ------------------------------------
 for t in $G $M; do : > "$SD/$t-cfi.cfg"; done
 assert_fails "$H" env --target $M --sanitizer cfi

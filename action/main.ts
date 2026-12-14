@@ -8,7 +8,8 @@ import { existsSync, readFileSync } from "fs";
 import { readFile } from "fs/promises";
 import { join } from "path";
 import {
-  addonAssetName, addonRequired, envArgs, parseSanitizer, type Platform, type Sanitizer,
+  addonAssetName, addonMetaPath, addonRequired, envArgs, extraAddonAssetName, parseAddon, parseSanitizer,
+  type Addon, type Platform, type Sanitizer,
   assetName, DEFAULT_BASE_URL, DEFAULT_REPO, detectPlatform, mirrorUrl, parseEnvJson,
   parsePlatformOverride, parseSha256File, releaseUrl, resolveVersion, TOOL_NAME,
 } from "./lib";
@@ -90,6 +91,35 @@ async function installAddon(
   return asset;
 }
 
+/** True when the bundle at `root` carries `addon` built for its own version. */
+function extraAddonInstalled(root: string, addon: Addon): boolean {
+  const meta = join(root, ...addonMetaPath(addon));
+  if (!existsSync(meta)) return false;
+  const version = readFileSync(join(root, "share", "elide-toolchain", "VERSION"), "utf-8").trim();
+  return JSON.parse(readFileSync(meta, "utf-8")).version === version;
+}
+
+/** Fetch, verify and extract `addon` (e.g. safe-c) over the bundle at `root`; returns its asset name. */
+async function installExtraAddon(
+  root: string, addon: Addon, platform: Platform, repo: string, baseUrl: string, localArchive: string,
+): Promise<string> {
+  const version = readFileSync(join(root, "share", "elide-toolchain", "VERSION"), "utf-8").trim();
+  const asset = extraAddonAssetName(version, platform, addon);
+  if (extraAddonInstalled(root, addon)) {
+    core.info(`Add-on ${asset} already installed`);
+    return asset;
+  }
+  let archive = localArchive;
+  if (archive) {
+    core.info(`Installing add-on from local archive ${archive}`);
+  } else {
+    archive = await downloadVerified([releaseUrl(repo, version, asset), mirrorUrl(baseUrl, version, asset)]);
+  }
+  await tc.extractTar(archive, join(root, ".."), ["xJ"]);
+  if (!extraAddonInstalled(root, addon)) throw new Error(`${asset} did not install a matching ${addon}.addon.json`);
+  return asset;
+}
+
 async function run(): Promise<void> {
   try {
     const repo = core.getInput("repo") || DEFAULT_REPO;
@@ -97,6 +127,7 @@ async function run(): Promise<void> {
     const token = core.getInput("github-token") || undefined;
     const target = core.getInput("target");
     const sanitizer = parseSanitizer(core.getInput("sanitizer"), target);
+    const extraAddon = parseAddon(core.getInput("addon"));
     const archiveInput = core.getInput("archive");
     const platform = parsePlatformOverride(
       core.getInput("os"), core.getInput("arch"), detectPlatform(process.platform, process.arch));
@@ -130,6 +161,10 @@ async function run(): Promise<void> {
     if (sanitizer) {
       addon = await installAddon(root, sanitizer, platform, repo, baseUrl, core.getInput("sanitizer-archive"));
     }
+    let installedAddon = "";
+    if (extraAddon) {
+      installedAddon = await installExtraAddon(root, extraAddon, platform, repo, baseUrl, core.getInput("addon-archive"));
+    }
     for (const [k, v] of Object.entries(parseEnvJson(await helperOutput(helper, envArgs(target, sanitizer))))) {
       core.exportVariable(k, v);
     }
@@ -140,6 +175,7 @@ async function run(): Promise<void> {
     core.setOutput("version", version);
     core.setOutput("targets", JSON.stringify(targets));
     core.setOutput("sanitizer-addon", addon);
+    core.setOutput("addon", installedAddon);
     core.info(`${TOOL_NAME} ${version} ready at ${root} (targets: ${targets.join(", ")})`);
   } catch (e) {
     core.setFailed(e instanceof Error ? e.message : String(e));

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 import { describe, expect, test } from "bun:test";
 import {
-  addonAssetName, addonRequired, assetName, detectPlatform, envArgs, parseSanitizer, mirrorUrl, normalizeVersion, parseEnvJson,
+  ADDONS, addonAssetName, addonRequired, extraAddonAssetName, parseAddon, assetName, detectPlatform, envArgs, parseSanitizer, mirrorUrl, normalizeVersion, parseEnvJson,
   parsePlatformOverride, parseSha256File, releaseUrl, resolveVersion,
 } from "./lib";
 
@@ -129,5 +129,25 @@ describe("sanitizer add-ons", () => {
     expect(envArgs("", null)).toEqual(["env", "--format", "json"]);
     expect(envArgs("x86_64-unknown-linux-gnu", "tsan"))
       .toEqual(["env", "--format", "json", "--target", "x86_64-unknown-linux-gnu", "--sanitizer", "tsan"]);
+  });
+});
+
+describe("extra add-ons (addon input)", () => {
+  const linux = { os: "linux", arch: "amd64" } as const;
+  const mac = { os: "darwin", arch: "arm64" } as const;
+  test("parses the input", () => {
+    expect(ADDONS).toEqual(["safe-c"]);
+    expect(parseAddon("")).toBeNull();
+    expect(parseAddon(" Safe-C ")).toBe("safe-c");
+    expect(() => parseAddon("safec")).toThrow(/Invalid addon input/);
+    expect(() => parseAddon("sanitizer-asan")).toThrow(/use the sanitizer input/);
+  });
+  test("safe-c is published for every bundle platform", () => {
+    expect(extraAddonAssetName("2026.12.3", linux, "safe-c")).toBe("elide-toolchain-2026.12.3-linux-amd64-safe-c.tar.xz");
+    expect(extraAddonAssetName("2026.12.3", { os: "linux", arch: "arm64" }, "safe-c"))
+      .toBe("elide-toolchain-2026.12.3-linux-arm64-safe-c.tar.xz");
+    expect(extraAddonAssetName("2026.12.3", mac, "safe-c")).toBe("elide-toolchain-2026.12.3-darwin-arm64-safe-c.tar.xz");
+    const main = assetName("2026.12.3", mac);
+    expect(extraAddonAssetName("2026.12.3", mac, "safe-c").length).toBeGreaterThan(main.length);
   });
 });

@@ -1,0 +1,81 @@
+#!/bin/sh
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# safecc / safec++ — the Safe C and Safe C++ checkers of the safe-c add-on (docs/safe-c.md).
+#
+# Installed as bin/<triple>-safecc and bin/<triple>-safec++ for every triple of the bundle, and as
+# bin/safecc and bin/safec++ for its default triple. Each runs the add-on's clang (Safe C on
+# LLVM 23, libexec/safe-c/bin) with the main bundle's own <triple>.cfg, so the code is checked
+# against exactly the sysroot, libc++ headers and target flags the bundle compiles with:
+#
+#   <triple>-safecc  ARGS = libexec/safe-c/bin/clang   --config=bin/<triple>.cfg -fsafe-c
+#                           -iquote share/safe-c/safe-c-std -I share/safe-c/safe-c-types ARGS
+#   <triple>-safec++ ARGS = libexec/safe-c/bin/clang++ --config=bin/<triple>.cfg -fsafe-cxx
+#                           -std=c++20 -isystem share/safe-c/safe-cxx-std ARGS
+#
+# Checking (-fsyntax-only) is the supported use. -c works but is unsupported; linking is not
+# supported (the add-on ships no linker or runtimes). Exit 2, before running anything, when the
+# add-on is not installed, was built for another bundle version, or the triple has no cfg.
+set -eu
+
+name=${0##*/} lang="" triple=""
+
+err() { echo "$name: $*" >&2; exit 2; }
+
+# pick PATH — the first name on the symlink chain that is a front-end name sets the language and
+# triple (a link such as ~/.local/bin/safec++ keeps its own meaning).
+pick() {
+  [ -z "$lang" ] || return 0
+  n=${1##*/}
+  case $n in
+    safecc) lang=c ;;
+    safec++) lang=c++ ;;
+    *-safecc) lang=c triple=${n%-safecc} ;;
+    *-safec++) lang=c++ triple=${n%-safec++} ;;
+    *) return 0 ;;
+  esac
+  name=$n
+}
+
+self=$0
+pick "$self"
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname -- "$self")/$link ;;
+  esac
+  pick "$self"
+done
+root=$(CDPATH='' cd -- "$(dirname -- "$self")/.." && pwd -P)
+[ -n "$lang" ] || err "call this as safecc, safec++, <triple>-safecc or <triple>-safec++"
+
+sc=$root/libexec/safe-c
+meta=$root/share/safe-c/safe-c.addon.json
+if [ ! -x "$sc/bin/clang" ] || [ ! -f "$meta" ]; then
+  err "safe-c add-on not installed in $root (install it: elide-toolchain addon install safe-c)"
+fi
+key() { sed -n "s/^ *\"$1\": *\"\([^\"]*\)\".*/\1/p" "$meta" | head -n 1; }
+have=$(key version)
+want=$(cat "$root/share/elide-toolchain/VERSION" 2>/dev/null || true)
+if [ -z "$want" ] || [ "$have" != "$want" ]; then
+  err "the safe-c add-on is version '$have' but this bundle is '$want'; install the add-on of the same release (elide-toolchain addon install safe-c)"
+fi
+[ -n "$triple" ] || triple=$(key defaultTriple)
+cfg=$root/bin/$triple.cfg
+[ -n "$triple" ] && [ -f "$cfg" ] || err "no target '$triple' in this bundle (missing $cfg)"
+
+case $triple in
+  *-apple-darwin*)
+    # The darwin cfg has no SDK; like the bundle's clang, find it through SDKROOT or xcrun.
+    if [ -z "${SDKROOT:-}" ] && command -v xcrun >/dev/null 2>&1; then
+      SDKROOT=$(xcrun --show-sdk-path 2>/dev/null) && export SDKROOT
+    fi
+    ;;
+esac
+
+std=$root/share/safe-c
+if [ "$lang" = c ]; then
+  exec "$sc/bin/clang" "--config=$cfg" -fsafe-c -iquote "$std/safe-c-std" -I "$std/safe-c-types" "$@"
+fi
+exec "$sc/bin/clang++" "--config=$cfg" -fsafe-cxx -std=c++20 -isystem "$std/safe-cxx-std" "$@"

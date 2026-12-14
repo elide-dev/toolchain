@@ -22044,6 +22044,23 @@ function addonAssetName(version, p, sanitizer) {
 function addonRequired(sanitizer) {
   return sanitizer === "msan" || sanitizer === "cfi";
 }
+var ADDONS = ["safe-c"];
+function parseAddon(input) {
+  const a = input.trim().toLowerCase();
+  if (!a)
+    return null;
+  if (a.startsWith("sanitizer-"))
+    throw new Error(`Invalid addon input: ${input} (use the sanitizer input for sanitizer add-ons)`);
+  if (!ADDONS.includes(a))
+    throw new Error(`Invalid addon input: ${input} (expected ${ADDONS.join(", ")})`);
+  return a;
+}
+function extraAddonAssetName(version, p, addon) {
+  return `${TOOL_NAME}-${version}-${p.os}-${p.arch}-${addon}.tar.xz`;
+}
+function addonMetaPath(addon) {
+  return ["share", addon, `${addon}.addon.json`];
+}
 function envArgs(target, sanitizer) {
   const args = ["env", "--format", "json"];
   if (target)
@@ -22163,6 +22180,31 @@ async function installAddon(root, sanitizer, platform, repo, baseUrl, localArchi
     throw new Error(`${asset} did not install a matching ${sanitizer}.addon.json`);
   return asset;
 }
+function extraAddonInstalled(root, addon) {
+  const meta = join4(root, ...addonMetaPath(addon));
+  if (!existsSync3(meta))
+    return false;
+  const version = readFileSync(join4(root, "share", "elide-toolchain", "VERSION"), "utf-8").trim();
+  return JSON.parse(readFileSync(meta, "utf-8")).version === version;
+}
+async function installExtraAddon(root, addon, platform, repo, baseUrl, localArchive) {
+  const version = readFileSync(join4(root, "share", "elide-toolchain", "VERSION"), "utf-8").trim();
+  const asset = extraAddonAssetName(version, platform, addon);
+  if (extraAddonInstalled(root, addon)) {
+    info(`Add-on ${asset} already installed`);
+    return asset;
+  }
+  let archive = localArchive;
+  if (archive) {
+    info(`Installing add-on from local archive ${archive}`);
+  } else {
+    archive = await downloadVerified([releaseUrl(repo, version, asset), mirrorUrl(baseUrl, version, asset)]);
+  }
+  await extractTar(archive, join4(root, ".."), ["xJ"]);
+  if (!extraAddonInstalled(root, addon))
+    throw new Error(`${asset} did not install a matching ${addon}.addon.json`);
+  return asset;
+}
 async function run() {
   try {
     const repo = getInput("repo") || DEFAULT_REPO;
@@ -22170,6 +22212,7 @@ async function run() {
     const token = getInput("github-token") || undefined;
     const target = getInput("target");
     const sanitizer = parseSanitizer(getInput("sanitizer"), target);
+    const extraAddon = parseAddon(getInput("addon"));
     const archiveInput = getInput("archive");
     const platform = parsePlatformOverride(getInput("os"), getInput("arch"), detectPlatform(process.platform, process.arch));
     let root;
@@ -22204,6 +22247,10 @@ async function run() {
     if (sanitizer) {
       addon = await installAddon(root, sanitizer, platform, repo, baseUrl, getInput("sanitizer-archive"));
     }
+    let installedAddon = "";
+    if (extraAddon) {
+      installedAddon = await installExtraAddon(root, extraAddon, platform, repo, baseUrl, getInput("addon-archive"));
+    }
     for (const [k, v] of Object.entries(parseEnvJson(await helperOutput(helper, envArgs(target, sanitizer))))) {
       exportVariable(k, v);
     }
@@ -22214,6 +22261,7 @@ async function run() {
     setOutput("version", version);
     setOutput("targets", JSON.stringify(targets));
     setOutput("sanitizer-addon", addon);
+    setOutput("addon", installedAddon);
     info(`${TOOL_NAME} ${version} ready at ${root} (targets: ${targets.join(", ")})`);
   } catch (e) {
     setFailed(e instanceof Error ? e.message : String(e));

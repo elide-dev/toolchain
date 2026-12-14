@@ -30,6 +30,38 @@ class ClassificationTest(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertTrue(CI.requires_full(paths))
 
+    def test_safe_c_paths(self):
+        # The Safe C add-on's own inputs select its job and skip the native matrix.
+        only = ['safe-c', 'scripts/stages/65-safe-c.sh', 'src/safe-c/safecc', 'scripts/verify/safe-c.sh',
+                'tests/fixtures/safe-c/oob.c', '.github/workflows/job.safe-c.yml', 'docs/safe-c.md',
+                'tests/unit/safe-c.test.sh']
+        self.assertFalse(CI.requires_full(only))
+        self.assertTrue(CI.requires_safe_c(only))
+        for path in only[:6]:  # not the documentation or the unit test: fast paths, no add-on build
+            with self.subTest(path=path):
+                self.assertFalse(CI.requires_full([path]))
+                self.assertTrue(CI.requires_safe_c([path]))
+        # Anything the main bundle reads still needs the native matrix, with or without Safe C paths.
+        for paths in (['safe-c', 'scripts/lib/platform.sh'], ['src/safe-c/safecc', 'src/elide-toolchain'],
+                      ['scripts/lib/safe-c.sh'], ['versions.env'], ['.gitmodules'], ['safe-c-other/x.c'],
+                      ['src/safe-cx/a.c'], ['scripts/stages/65-safe-c.sh.orig']):
+            with self.subTest(paths=paths):
+                self.assertTrue(CI.requires_full(paths))
+        for paths in (['README.md'], ['scripts/lib/platform.sh'], ['bzl/MODULE.bazel'], ['safe-c-other/x.c'],
+                      ['docs/safe-c.md'], ['tests/unit/safe-c.test.sh']):
+            with self.subTest(paths=paths):
+                self.assertFalse(CI.requires_safe_c(paths))
+        self.assertTrue(CI.requires_safe_c([]))
+
+    def test_safe_c_pins(self):
+        before = b'A=1\nSAFE_C_REV=aaa\nSAFE_C_BUILD_BUNDLE=2026.12.2\nB=2\n'
+        self.assertEqual(CI.without_safe_c_pins(before),
+                         CI.without_safe_c_pins(b'A=1\nSAFE_C_REV=bbb\nSAFE_C_BUILD_BUNDLE=2026.12.3\nB=2\n'))
+        self.assertNotEqual(CI.without_safe_c_pins(before),
+                            CI.without_safe_c_pins(b'A=2\nSAFE_C_REV=aaa\nSAFE_C_BUILD_BUNDLE=2026.12.2\nB=2\n'))
+        # Only whole SAFE_C_* assignments; a comment or another variable mentioning them is not one.
+        self.assertNotEqual(CI.without_safe_c_pins(b'X=SAFE_C_REV\n'), CI.without_safe_c_pins(b'X=other\n'))
+
     def test_bazel_paths(self):
         for paths in ([], ['bzl/MODULE.bazel'], ['README.md', 'bzl/tests/check.sh'],
                       ['.github/workflows/job.bazel-rules.yml'], ['scripts/gen-bazel-releases.py'],
@@ -69,30 +101,43 @@ class ClassificationTest(unittest.TestCase):
             initial = commit()
             (root / 'code.py').rename(root / 'example.md')
             renamed = commit()
-            self.assertEqual(classify(initial, renamed), (0, 'full=true\nbazel=false\n'))
+            self.assertEqual(classify(initial, renamed), (0, 'full=true\nbazel=false\nsafe_c=false\n'))
             (root / 'a\nfile.md').write_text('documentation\n')
             docs = commit()
-            self.assertEqual(classify(renamed, docs), (0, 'full=false\nbazel=false\n'))
-            self.assertEqual(classify(docs, docs), (0, 'full=true\nbazel=true\n'))
-            self.assertEqual(classify('0' * 40, docs), (0, 'full=true\nbazel=true\n'))
-            self.assertEqual(classify('', ''), (0, 'full=true\nbazel=true\n'))
+            self.assertEqual(classify(renamed, docs), (0, 'full=false\nbazel=false\nsafe_c=false\n'))
+            self.assertEqual(classify(docs, docs), (0, 'full=true\nbazel=true\nsafe_c=true\n'))
+            self.assertEqual(classify('0' * 40, docs), (0, 'full=true\nbazel=true\nsafe_c=true\n'))
+            self.assertEqual(classify('', ''), (0, 'full=true\nbazel=true\nsafe_c=true\n'))
             (root / 'native.c').write_text('int main(void) { return 0; }\n')
             native = commit()
             (root / 'native.c').write_text('// Copyright the Elide Toolchain contributors.\n'
                                          '// SPDX-License-Identifier: Apache-2.0 OR MIT\n'
                                          'int main(void) { return 0; }\n')
             notice = commit()
-            self.assertEqual(classify(native, notice), (0, 'full=false\nbazel=false\n'))
+            self.assertEqual(classify(native, notice), (0, 'full=false\nbazel=false\nsafe_c=false\n'))
             (root / 'native.c').write_text((root / 'native.c').read_text().replace('return 0', 'return 1'))
             changed = commit()
-            self.assertEqual(classify(notice, changed), (0, 'full=true\nbazel=false\n'))
+            self.assertEqual(classify(notice, changed), (0, 'full=true\nbazel=false\nsafe_c=false\n'))
             (root / 'native.c').chmod(0o755)
             mode = commit()
-            self.assertEqual(classify(changed, mode), (0, 'full=true\nbazel=false\n'))
+            self.assertEqual(classify(changed, mode), (0, 'full=true\nbazel=false\nsafe_c=false\n'))
             (root / 'bzl').mkdir()
             (root / 'bzl' / 'MODULE.bazel').write_text('module(name = "x")\n')
             rules = commit()
-            self.assertEqual(classify(mode, rules), (0, 'full=false\nbazel=true\n'))
+            self.assertEqual(classify(mode, rules), (0, 'full=false\nbazel=true\nsafe_c=false\n'))
+            # A Safe C pin move: the gitlink and its SAFE_C_* pins in versions.env, nothing else.
+            (root / 'versions.env').write_text('LLVM_REV=1\nSAFE_C_REV=' + '1' * 40 + '\n')
+            (root / 'safe-c').mkdir()
+            git('update-index', '--add', '--cacheinfo', '160000,' + '1' * 40 + ',safe-c')
+            pinned = commit()
+            self.assertEqual(classify(rules, pinned), (0, 'full=true\nbazel=false\nsafe_c=true\n'))
+            (root / 'versions.env').write_text('LLVM_REV=1\nSAFE_C_REV=' + '2' * 40 + '\n')
+            git('update-index', '--cacheinfo', '160000,' + '2' * 40 + ',safe-c')
+            bumped = commit()
+            self.assertEqual(classify(pinned, bumped), (0, 'full=false\nbazel=false\nsafe_c=true\n'))
+            (root / 'versions.env').write_text('LLVM_REV=2\nSAFE_C_REV=' + '2' * 40 + '\n')
+            other = commit()
+            self.assertEqual(classify(bumped, other), (0, 'full=true\nbazel=false\nsafe_c=false\n'))
             code, output = classify('missing-revision', docs)
             self.assertNotEqual(code, 0)
             self.assertEqual(output, '')

@@ -90,3 +90,12 @@
 [submodule "cflags"]
 	path = cflags
 	url = https://github.com/elide-dev/cflags.git
+[submodule "safe-c"]
+	path = safe-c
+	url = https://github.com/elide-tools/safe-c.git
+	branch = elide/23.x
+	shallow = true
+	ignore = dirty
+	# Never fetched by `git submodule update --init`: only the Safe C add-on job and
+	# BUILD_SAFE_C=yes builds need it (git submodule update --init --depth=1 --checkout safe-c).
+	update = none

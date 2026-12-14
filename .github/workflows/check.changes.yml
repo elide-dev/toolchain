@@ -8,6 +8,9 @@ name: Classify changes
       bazel:
         description: "The Bazel rules job's inputs changed (bzl/, its workflow, the releases generator)"
         value: ${{ jobs.changes.outputs.bazel }}
+      safe_c:
+        description: "The Safe C add-on's inputs changed (safe-c pin, stage 65, src/safe-c/, its verify files and job)"
+        value: ${{ jobs.changes.outputs.safe_c }}
 
 permissions:
   contents: read
@@ -19,6 +22,7 @@ jobs:
     outputs:
       full: ${{ steps.diff.outputs.full }}
       bazel: ${{ steps.diff.outputs.bazel }}
+      safe_c: ${{ steps.diff.outputs.safe_c }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

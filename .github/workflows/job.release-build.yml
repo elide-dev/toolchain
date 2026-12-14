@@ -41,8 +41,17 @@ jobs:
     with:
       sanitizer-addons: true
       isolated-release: true
+  safe-c:
+    # The Safe C add-on of this release, verified over this release's own bundles (docs/safe-c.md).
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/job.safe-c.yml
+    with:
+      version: ${{ github.ref_name }}
+      isolated-release: true
   provenance:
-    needs: [build, e2e]
+    needs: [build, e2e, safe-c]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -63,6 +72,7 @@ jobs:
         run: |
           for platform in linux-amd64 linux-arm64 darwin-arm64; do
             test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-$platform.tar.xz"
+            test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-$platform-safe-c.tar.xz"
           done
       - name: Attest all release files
         uses: elide-dev/build-infra/actions/release-provenance@3eecad655ae4ed7841addfad8de7d11e1fbf33eb

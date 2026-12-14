@@ -21,6 +21,8 @@ source "$ROOT_DIR/scripts/lib/sanitizers.sh"
 source "$ROOT_DIR/scripts/lib/components.sh"
 # shellcheck source=scripts/lib/glibc-crt.sh
 source "$ROOT_DIR/scripts/lib/glibc-crt.sh"
+# shellcheck source=scripts/lib/safe-c.sh
+source "$ROOT_DIR/scripts/lib/safe-c.sh"
 # shellcheck source=scripts/verify/elf.sh
 source "$ROOT_DIR/scripts/verify/elf.sh"
 

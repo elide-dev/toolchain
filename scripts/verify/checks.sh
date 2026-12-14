@@ -551,6 +551,8 @@ if str(m.get("llvmMajor")) != llvm_major:
 out = subprocess.run(["git", "config", "-f", os.path.join(root, ".gitmodules"), "--get-regexp", r"^submodule\..*\.path$"],
                      capture_output=True, text=True, check=True).stdout
 for sub in (line.split(None, 1)[1] for line in out.splitlines()):
+    if sub == "safe-c":  # the Safe C add-on's source, not a bundle component (gen-manifest.py)
+        continue
     want = env.get(sub.upper().replace("-", "_") + "_REV", "")
     got = m.get("components", {}).get(sub, {}).get("revision", "")
     if not want or got != want:

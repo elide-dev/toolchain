@@ -41,6 +41,12 @@ path for the classifier. The Gate requires the job to succeed, or to be skipped 
 was not selected. Details:
 [Bazel](bazel.md).
 
+The Safe C add-on job (`job.safe-c.yml`) builds and verifies `…-safe-c.tar.xz` on the three
+pools when the classifier's `safe_c` output selects it (its stage, front-end, verify files, the
+`safe-c` gitlink and `SAFE_C_*` pins), on main pushes with native changes, and on releases; those
+paths alone skip the native matrix. Its caches use the scopes above with a `-safe-c` suffix.
+Details: [Safe C add-on](safe-c.md).
+
 Main and release builds include the sanitizer add-ons (asan, tsan, msan) and the cfi
 add-on; PR builds omit them. Releases
 also run fast checks before building, and require action E2E success before

@@ -27,6 +27,7 @@ STAGES=(
   50-components
   55-rust
   60-sanitizer-addons
+  65-safe-c
   90-package
   95-verify
 )
@@ -45,7 +46,7 @@ Usage: ./build.sh [options]
 
 Stages: 00-sources 10-llvm-stage1 20-libc-gnu 21-libc-musl 30-runtimes 31-sanitizer-runtimes
         35-mimalloc 36-llvm-deps 40-llvm-stage2 45-propeller 50-components 55-rust
-        60-sanitizer-addons 90-package 95-verify
+        60-sanitizer-addons 65-safe-c 90-package 95-verify
 EOF
 }
 
@@ -115,6 +116,8 @@ prune_build_trees() {
     # ELF tools carry their DWARF. Mach-O tools do not: stage 90's dsymutil reads it from the
     # object files under $BUILD_DIR/llvm that their debug maps name, so macOS keeps the trees.
     60-sanitizer-addons) [ "$HOST_OS" = linux ] || return 0; dirs=("$BUILD_DIR") ;;
+    # The Safe C add-on is packaged by its own stage; nothing later reads its build tree.
+    65-safe-c) dirs=("$BUILD_DIR/safe-c") ;;
     *) return 0 ;;
   esac
   for d in "${dirs[@]}"; do

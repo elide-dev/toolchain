@@ -78,6 +78,31 @@ export function addonRequired(sanitizer: Sanitizer): boolean {
   return sanitizer === "msan" || sanitizer === "cfi";
 }
 
+/**
+ * Add-ons the `addon` input installs, published for every bundle platform: `safe-c` (Safe C / Safe C++
+ * checkers, docs/safe-c.md). Sanitizer add-ons come with the `sanitizer` input instead.
+ */
+export const ADDONS = ["safe-c"] as const;
+export type Addon = (typeof ADDONS)[number];
+
+export function parseAddon(input: string): Addon | null {
+  const a = input.trim().toLowerCase();
+  if (!a) return null;
+  if (a.startsWith("sanitizer-")) throw new Error(`Invalid addon input: ${input} (use the sanitizer input for sanitizer add-ons)`);
+  if (!(ADDONS as readonly string[]).includes(a)) throw new Error(`Invalid addon input: ${input} (expected ${ADDONS.join(", ")})`);
+  return a as Addon;
+}
+
+/** The release asset of `addon` for the bundle `version` on `p`. */
+export function extraAddonAssetName(version: string, p: Platform, addon: Addon): string {
+  return `${TOOL_NAME}-${version}-${p.os}-${p.arch}-${addon}.tar.xz`;
+}
+
+/** Bundle-relative path of `addon`'s metadata (its "version" must equal the bundle's). */
+export function addonMetaPath(addon: Addon): string[] {
+  return ["share", addon, `${addon}.addon.json`];
+}
+
 /** Arguments for `elide-toolchain env`. */
 export function envArgs(target: string, sanitizer: Sanitizer | null): string[] {
   const args = ["env", "--format", "json"];

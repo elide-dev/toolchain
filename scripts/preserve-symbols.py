@@ -20,6 +20,9 @@ for path in sorted(bundle.rglob("*")):
     # The official Rust toolchain ships byte-for-byte; its debug information is upstream's.
     if (bundle / "rust") in path.parents:
         continue
+    # The Safe C add-on (stage 65) ships stripped in its own archive, never in this bundle's.
+    if (bundle / "libexec" / "safe-c") in path.parents:
+        continue
     try:
         module = preservation.inventory.native(path)
     except (ValueError, OSError) as error:
