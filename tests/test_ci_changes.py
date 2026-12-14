@@ -65,6 +65,7 @@ class ClassificationTest(unittest.TestCase):
     def test_cosmo_paths(self):
         # The cosmo add-on's own inputs select its job and skip the native matrix.
         only = ['scripts/stages/66-cosmo.sh', 'scripts/verify/cosmo.sh', 'scripts/cosmo-sources.sh',
+                'scripts/cosmo-members.py', 'src/cosmo/cosmocc-5.1.0.members.sha256',
                 'src/cosmo/cosmocc', 'src/cosmo/clang-wrapper', 'src/patches/cosmocc/0001-x.patch',
                 'tests/fixtures/cosmo/hello.c', '.github/workflows/job.cosmo.yml', 'docs/cosmo.md',
                 'tests/unit/cosmo.test.sh']

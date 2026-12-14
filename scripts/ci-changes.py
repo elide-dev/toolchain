@@ -85,6 +85,7 @@ def without_safe_c_pins(content):
 # runs only with BUILD_COSMO=yes and nothing the main bundle builds or packages reads these paths,
 # so alone they skip the native matrix. scripts/lib/cosmo.sh is shared (stage 90 reads it).
 COSMO_FILES = {'scripts/stages/66-cosmo.sh', 'scripts/verify/cosmo.sh', 'scripts/cosmo-sources.sh',
+               'scripts/cosmo-members.py',
                '.github/workflows/job.cosmo.yml'}
 COSMO_PREFIXES = ('src/cosmo/', 'src/patches/cosmocc/', 'tests/fixtures/cosmo/')
 COSMO_PIN = re.compile(rb'^COSMO(?:CC|POLITAN)?_[A-Z0-9_]*=[^\n]*\n?', re.M)

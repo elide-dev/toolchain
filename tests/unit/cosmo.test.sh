@@ -150,8 +150,17 @@ mkcosmocc() { # EXTRA_SPEC...
     "bin/x86_64-linux-cosmo-gcc:644:$ape" "bin/x86_64-linux-cosmo-c++:644:$ape" "$gx/ld:644:$ape" \
     "bin/aarch64-linux-cosmo-gcc:644:$ape" "$ga/ld:644:$ape" "bin/ape-m1.c:644:int main;" \
     'x86_64-linux-cosmo/lib/crt.o:644:\x7fELF' 'LICENSE.gpl3:644:GPL' 'README.md:644:readme' "$@"
+  # The stand-in zip's own member manifest (the real one is src/cosmo/cosmocc-<ver>.members.sha256).
+  python3 -I "$ROOT_DIR/scripts/cosmo-members.py" "$Z/cosmocc-$COSMOCC_VERSION.zip" > "$T/members.sha256"
 }
+export COSMO_MEMBERS_MANIFEST="$T/members.sha256"
 mkcosmocc
+# The manifest lists regular members only (no symlinks), sorted, as `<path> <sha256>`.
+assert_contains "$(cat "$T/members.sha256")" "bin/mktemper $(printf '%s' "$ape" | sha256_of /dev/stdin)"
+assert_not_contains "$(cat "$T/members.sha256")" "bin/cosmoc++"
+assert_eq "$(cut -d' ' -f1 "$T/members.sha256")" "$(cut -d' ' -f1 "$T/members.sha256" | LC_ALL=C sort)" "the manifest is sorted"
+assert_ok test -s "$ROOT_DIR/src/cosmo/cosmocc-$COSMOCC_VERSION.members.sha256"
+assert_eq "$(cosmo_members_manifest)" "$T/members.sha256"
 mkzip "$Z/x86_64-gcc-$COSMO_SUPERCONFIGURE_TAG.zip" "bin/x86_64-linux-cosmo-gcc:755:${ape}gcc" \
   "bin/x86_64-linux-cosmo-c++:755:${ape}c++" "bin/x86_64-linux-cosmo-g++:755:${ape}c++" \
   "bin/x86_64-linux-cosmo-cpp:755:$ape" "bin/x86_64-linux-cosmo-gcc-ar:755:$ape" \
@@ -206,6 +215,27 @@ sed -i.bak 's/^-use_gcc$/-use_clang/' "$T/patches/cosmocc/0001-test.patch"
 asm "$T/tree3"; rc=$?
 assert_eq "$rc" 1 "an unappliable patch fails the stage"
 mv "$T/patches/cosmocc/0001-test.patch.bak" "$T/patches/cosmocc/0001-test.patch"
+# A member whose content differs from the manifest fails closed, as do missing and extra members.
+cp "$T/members.sha256" "$T/members.good"
+sed -i.bak "s#^bin/mktemper .*#bin/mktemper $(printf '0%.0s' {1..64})#" "$T/members.sha256"
+asm "$T/tree4"; rc=$?
+assert_eq "$rc" 1 "a changed member fails the stage"
+assert_contains "$(cat "$T/asm.err")" "changed bin/mktemper"
+{ cat "$T/members.good"; echo "bin/vanished $(printf '0%.0s' {1..64})"; } > "$T/members.sha256"
+asm "$T/tree5"; rc=$?
+assert_eq "$rc" 1 "a missing member fails the stage"
+assert_contains "$(cat "$T/asm.err")" "missing bin/vanished"
+grep -v '^README.md ' "$T/members.good" > "$T/members.sha256"
+asm "$T/tree6"; rc=$?
+assert_eq "$rc" 1 "an unlisted member fails the stage"
+assert_contains "$(cat "$T/asm.err")" "unexpected README.md"
+cp "$T/members.good" "$T/members.sha256"
+# A zip that no longer matches COSMOCC_SHA256 points the maintainer at the manifest diff.
+out="$( (BUILD_DIR="$T/b" CACHE_DIR="$T/c" COSMOCC_URL="file://$Z/cosmocc-$COSMOCC_VERSION.zip" \
+          COSMOCC_SHA256="$(printf '0%.0s' {1..64})" stage_main) 2>&1)"; rc=$?
+assert_eq "$rc" 1 "a re-uploaded cosmocc zip fails the stage"
+assert_contains "$out" "sha256 mismatch"
+assert_contains "$out" "scripts/cosmo-members.py NEW.zip | diff $T/members.sha256 -"
 # The real patch's context exists in upstream's bin/cosmocc only; check its shape here.
 p="$ROOT_DIR/src/patches/cosmocc/0001-mclang-compile-when-linking.patch"
 # shellcheck disable=SC2016 # literal $INTENT / $LD_AARCH64 in the patch text

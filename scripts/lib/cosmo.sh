@@ -53,6 +53,10 @@ cosmo_sources() {
     "isl-$COSMO_ISL_VERSION.tar.bz2" "https://gcc.gnu.org/pub/gcc/infrastructure/isl-$COSMO_ISL_VERSION.tar.bz2" "$COSMO_SRC_ISL_SHA256"
 }
 
+# cosmo_members_manifest — the committed `<path> <sha256>` manifest of the pinned cosmocc zip
+# (COSMO_MEMBERS_MANIFEST overrides it for tests).
+cosmo_members_manifest() { printf '%s\n' "${COSMO_MEMBERS_MANIFEST:-$ROOT_DIR/src/cosmo/cosmocc-$COSMOCC_VERSION.members.sha256}"; }
+
 # cosmo_frontends — the front-end names under bin/, both copies of src/cosmo/cosmocc.
 cosmo_frontends() { printf '%s\n' cosmocc cosmoc++; }
 

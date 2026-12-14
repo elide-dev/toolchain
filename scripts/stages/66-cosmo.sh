@@ -24,7 +24,13 @@ stage_main() {
   tree="$b/cosmocc"
   mkdir -p "$tree"
   while read -r f url sha; do
-    fetch_pinned "$url" "$sha" "$CACHE_DIR/cosmo/$f"
+    if [ "$f" = "cosmocc-$COSMOCC_VERSION.zip" ]; then
+      # Upstream has replaced this asset in place (docs/cosmo.md): say how to see what changed.
+      (fetch_pinned "$url" "$sha" "$CACHE_DIR/cosmo/$f") ||
+        die "cosmocc-$COSMOCC_VERSION.zip no longer matches COSMOCC_SHA256. If upstream replaced it, download it and run: scripts/cosmo-members.py NEW.zip | diff $(cosmo_members_manifest) - (then re-pin per docs/cosmo.md)"
+    else
+      fetch_pinned "$url" "$sha" "$CACHE_DIR/cosmo/$f"
+    fi
   done < <(cosmo_inputs)
   cosmo_assemble_tree "$tree" "$CACHE_DIR/cosmo"
   rm -rf "$d" "$s"
@@ -44,6 +50,9 @@ cosmo_assemble_tree() {
   log "extracting cosmocc-$COSMOCC_VERSION.zip"
   # Info-ZIP warns that it cannot chmod symlinks on Linux; the link targets carry the modes.
   unzip -q "$cache/cosmocc-$COSMOCC_VERSION.zip" -d "$tree" 2> >(grep -v 'lchmod' >&2 || true)
+  # Beyond the zip's sha256: every regular member matches the committed per-member manifest.
+  python3 -I "$ROOT_DIR/scripts/cosmo-members.py" --check "$(cosmo_members_manifest)" "$tree" ||
+    die "cosmocc-$COSMOCC_VERSION.zip members differ from $(cosmo_members_manifest)"
   # Every GCC/binutils file of cosmocc 5.1.0 must be replaced by the overlay (their sources are the
   # ones published); fail closed if upstream ships one the z0.0.70 zips do not. That covers the
   # <arch>-linux-cosmo-* drivers and binutils in bin/, GCC's libexec/gcc and lib/gcc archives and

@@ -63,6 +63,14 @@ replaces the clang cosmocc ships; nothing of superconfigure's LLVM is redistribu
 superconfigure and gcc pins are GitHub-generated `archive/<sha>.tar.gz` tarballs. GitHub may change
 their bytes without changing their tree, so a checksum mismatch fails the sources step closed.
 Re-pin only after confirming that the extracted tree is unchanged (docs/cosmo.md).
+Upstream replaced `cosmocc-5.1.0.zip` in place twice on 2026-12-14:
+
+1. `cae69b5f…` to `025f8524…` set the tools' executable bits (jart/cosmopolitan#1546).
+2. `025f8524…` to the pinned `5b315854…` added `ld.bfd` and `*-linux-cosmo-g++`, which are
+   copies of the zip's own `ld` and `c++`. The overlay replaces them with the z0.0.70 files.
+
+`src/cosmo/cosmocc-5.1.0.members.sha256` pins every regular member as well as the zip digest, so
+a future re-upload shows exactly what changed. The re-pin procedure is in docs/cosmo.md.
 
 Package metadata preserves first-party license texts and the LLVM notices already
 collected by stage 90. A complete per-component distribution notice and source-offer

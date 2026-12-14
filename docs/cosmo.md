@@ -70,13 +70,16 @@ cosmocc -O2 -o hello hello.c                # upstream's default: GCC 16.2
 
 Stage 66 (`BUILD_COSMO=yes`) builds no compiler:
 
-1. It extracts the pinned `cosmocc-5.1.0.zip` (`COSMOCC_SHA256`, the GitHub release asset digest).
+1. It extracts the pinned `cosmocc-5.1.0.zip` (`COSMOCC_SHA256`, the GitHub release asset digest)
+   and checks every regular member against `src/cosmo/cosmocc-5.1.0.members.sha256` (see
+   [Upstream re-uploads](#upstream-re-uploads)).
 2. It replaces every GCC and binutils file with superconfigure `z0.0.70`'s `x86_64-gcc.zip` and
    `aarch64-gcc.zip`. These are the files that cosmopolitan 5.1.0's `tool/cosmocc/package.sh`
    pins (`COSMO_GCC_*_SHA256`); the stage fails if cosmocc ships a GCC/binutils file the overlay
    does not replace. Why the overlay is needed: the compilers in cosmocc-5.1.0.zip came from an
-   unpublished local build, while the z0.0.70 zips have published recipes. The zips also restore
-   what the 5.1.0 zip lacks: `ld.bfd`, `*-linux-cosmo-g++`, and executable modes.
+   unpublished local build, while the z0.0.70 zips have published recipes. The zip's own
+   `ld.bfd` and `*-linux-cosmo-g++` are copies of that build's `ld` and `c++`; the overlay
+   replaces them too.
 3. It applies cosmopolitan's own trims (`*-cpp`, `*-gcc-*`, `*-gprof`, `*-strings`), drops
    `gmake` and `ctags` (GPL tools built from the cosmopolitan tree), replaces `libexec/clang`
    with the wrapper, applies `src/patches/cosmocc/`, and sets the executable bit on every APE, ELF
@@ -103,6 +106,28 @@ To fix it:
 2. Confirm that its extracted tree matches the old one. Compare against `git archive` of the same
    commit, or `diff -r` against the previously published tarball.
 3. Update `COSMO_SRC_SUPERCONFIGURE_SHA256` or `COSMO_SRC_GCC_SHA256`.
+
+## Upstream re-uploads
+
+Upstream replaced the 5.1.0 asset in place twice on 2026-12-14, keeping its name and URL. The
+`cosmo.zip` mirror changed at the same time.
+
+| Time (UTC) | SHA-256 | Change |
+| --- | --- | --- |
+| Original | `cae69b5f…8f17` | Initial upload |
+| 13:37 | `025f8524…8aa6` | Executable bits set on the tools (jart/cosmopolitan#1546); the content appears unchanged |
+| 14:22 | `5b315854…ca69` (current pin) | Adds `ld.bfd` and `*-linux-cosmo-g++` as copies of `ld` and `c++` |
+
+The zip's sha256 is the gate: a replaced asset fails stage 66 closed. To re-pin:
+
+1. Download the new zip.
+2. Diff its members against the committed manifest:
+   `scripts/cosmo-members.py NEW.zip | diff src/cosmo/cosmocc-5.1.0.members.sha256 -`.
+3. Review every changed member. Check that `bin/cosmocc` still takes the patch, that every
+   GCC/binutils file is still covered by the overlay, and whether any new file needs a license
+   note.
+4. Write the new output to the manifest and set `COSMOCC_SHA256` to the asset digest.
+5. Let the cosmo CI job verify all three platforms.
 
 ## Verification
 
