@@ -28,7 +28,8 @@ stage_main() {
   mapfile -t args < <(safe_c_cmake_args "$HOST_OS" "$bb" "$b/install")
   cmake -S "$src/llvm" -B "$b/llvm" "${args[@]}"
   # Only clang (with MLIR/ClangIR linked in) and its resource headers: no other tools.
-  cmake --build "$b/llvm" -j "$JOBS" --target install-clang-stripped install-clang-resource-headers
+  # -k 0: report every compile error in one CI run, not only the first.
+  cmake --build "$b/llvm" -j "$JOBS" --target install-clang-stripped install-clang-resource-headers -- -k 0
   install_safe_c_tree "$b/install" "$src" "$BUNDLE_DIR"
   install_safe_c_frontends "$BUNDLE_DIR"
   cf="$(safe_c_cf_markers "$bb" "$t" "$b/probe")" || die "safe-c control-flow probe failed"
