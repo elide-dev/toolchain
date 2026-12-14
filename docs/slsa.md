@@ -11,7 +11,7 @@ existing release archives retain their original provenance and build properties.
 
 `on.release.yml` calls the input-free `job.release-build.yml`. That reusable workflow
 requires a tag push and `RELEASE_ISOLATION_READY=true`, builds the tag's source,
-runs the installer and sanitizer checks, and signs the resulting archive digests.
+runs the installer and sanitizer checks, and signs the resulting files, including checksums and SBOMs.
 The version comes from the tag; sanitizer add-ons are always enabled. Callers cannot
 supply a shell command, source revision, artifact path, or alternate builder.
 
@@ -31,8 +31,11 @@ Release builds get empty, job-private download and compiler caches; remote ccach
 storage and sccache are disabled. Nothing is restored from another job's cache.
 
 A fresh GitHub-hosted job inside the reusable release workflow downloads the
-archives and signs them without checking out or executing repository code or
-archive contents. Publication has no signing permission. It verifies each archive
+release files and hashes them with the pinned build-infra release-provenance
+action. It never checks out the caller or runs archive contents. The composite
+action preserves the job.release-build.yml identity. Both GitHub and R2 verify
+the complete signed file set before publication. The optional independent
+rebuild comparison is disabled for native releases. Publication has no signing permission. It verifies each archive
 against the downloaded Sigstore bundle, the exact source tag and commit, and the
 reusable signer workflow and commit before uploading release assets.
 
