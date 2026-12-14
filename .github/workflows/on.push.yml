@@ -35,7 +35,9 @@ jobs:
       self-hosted: true
   safe-c:
     needs: [changes, unit]
-    if: needs.changes.outputs.safe_c == 'true' || needs.changes.outputs.full == 'true'
+    # Only its own inputs: the add-on builds from the pinned fork and build bundle, so main's
+    # native changes do not reach it. Releases build it and block publication on it.
+    if: needs.changes.outputs.safe_c == 'true'
     uses: ./.github/workflows/job.safe-c.yml
   gate:
     name: Gate
@@ -49,13 +51,13 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
           FULL: ${{ needs.changes.outputs.full }}
           BAZEL: ${{ needs.changes.outputs.bazel }}
-          SAFE_C_WANTED: ${{ needs.changes.outputs.safe_c == 'true' || needs.changes.outputs.full == 'true' }}
+          SAFE_C_WANTED: ${{ needs.changes.outputs.safe_c }}
           REVIEW_REQUIRED: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: |
           # The Bazel job may be skipped only when the classifier did not select it.
           jq -e --arg bazel "$BAZEL" '.bazel.result == "success" or
             ($bazel == "false" and .bazel.result == "skipped")' <<< "$RESULTS"
-          # So may the Safe C add-on job (on main: its own inputs or any native change).
+          # So may the Safe C add-on job.
           jq -e --arg want "$SAFE_C_WANTED" '."safe-c".result == "success" or
             ($want == "false" and ."safe-c".result == "skipped")' <<< "$RESULTS"
           if [ "$FULL" = false ]; then

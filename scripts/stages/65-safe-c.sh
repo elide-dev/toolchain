@@ -31,7 +31,7 @@ stage_main() {
   cmake --build "$b/llvm" -j "$JOBS" --target install-clang-stripped install-clang-resource-headers
   install_safe_c_tree "$b/install" "$src" "$BUNDLE_DIR"
   install_safe_c_frontends "$BUNDLE_DIR"
-  cf="$(safe_c_cf_markers "$bb" "$t" "$b/probe")"
+  cf="$(safe_c_cf_markers "$bb" "$t" "$b/probe")" || die "safe-c control-flow probe failed"
   if [ "$cf" = required ] && ! cf_note_ok "$(triple_cpu "$t")" "$("$bb/bin/llvm-readelf" -n "$BUNDLE_DIR/libexec/safe-c/bin/clang")"; then
     die "libexec/safe-c/bin/clang lacks the $(cf_marker_features "$(triple_cpu "$t")") property note the build bundle can produce"
   fi
@@ -112,36 +112,42 @@ safe_c_cmake_args() {
   fi
 }
 
-# safe_c_cf_markers BUILD_BUNDLE TRIPLE DIR — "required" when the build bundle links a program
-# compiled with the triple's control-flow flag into a binary that keeps the GNU property note (its
-# runtimes and startup objects are marked: releases after 2026.12.2), "unavailable" when it cannot,
-# "none" on darwin (no such note).
+# safe_c_cf_markers BUILD_BUNDLE TRIPLE DIR — "none" on darwin (no such note). On Linux the build
+# bundle must compile and link a probe built with the triple's control-flow flag (any failure dies:
+# a broken build bundle is not a missing marker). "required" when the probe keeps the GNU property
+# note; "unavailable" when it links without the note, allowed only for a SAFE_C_BUILD_BUNDLE listed
+# in SAFE_C_CF_UNMARKED_BUNDLES (released before marked runtimes), else it dies.
 safe_c_cf_markers() {
   local bb="$1" t="$2" d="$3"
   [ "$(triple_os "$t")" = linux ] || { echo none; return 0; }
   mkdir -p "$d"
   printf '#include <string>\nint main(int c, char **) { return (int)std::string(c, 0).size(); }\n' > "$d/probe.cpp"
   # shellcheck disable=SC2046
-  if "$bb/bin/$t-clang++" $(hardening_flags "$t") -O2 "$d/probe.cpp" -o "$d/probe" &&
-     cf_note_ok "$(triple_cpu "$t")" "$("$bb/bin/llvm-readelf" -n "$d/probe")"; then
+  "$bb/bin/$t-clang++" $(hardening_flags "$t") -O2 "$d/probe.cpp" -o "$d/probe" >&2 ||
+    die "build bundle $SAFE_C_BUILD_BUNDLE cannot compile and link the control-flow probe for $t"
+  if cf_note_ok "$(triple_cpu "$t")" "$("$bb/bin/llvm-readelf" -n "$d/probe")"; then
     echo required
-  else
-    warn "build bundle $SAFE_C_BUILD_BUNDLE does not link CET/BTI-marked binaries; the add-on's clang will lack the note"
+  elif safe_c_cf_unmarked_allowed "$SAFE_C_BUILD_BUNDLE"; then
+    warn "build bundle $SAFE_C_BUILD_BUNDLE predates CET/BTI-marked runtimes; the add-on's clang will lack the note"
     echo unavailable
+  else
+    die "build bundle $SAFE_C_BUILD_BUNDLE links the probe without the $(cf_marker_features "$(triple_cpu "$t")") property note and is not in SAFE_C_CF_UNMARKED_BUNDLES"
   fi
 }
 
 # install_safe_c_tree INSTALL_PREFIX SAFE_C_SRC BUNDLE — the add-on's files in the bundle layout:
-# libexec/safe-c/bin/{clang,clang++}, libexec/safe-c/lib/clang/<major>/ (its own resource dir with
+# libexec/safe-c/bin/{clang,clang++}, libexec/safe-c/lib/clang/<fork major>/ (its own resource dir with
 # safec.h and the apinotes), libexec/safe-c/include -> ../../include (Linux: the bundle's libc++
 # headers, found exactly where the bundle's clang finds them), share/safe-c/{safe-c-std,
 # safe-c-types,safe-cxx-std}/ (headers only: no tests, misuse cases or sample programs) and
 # share/safe-c/licenses/LICENSE.TXT.
 install_safe_c_tree() {
-  local inst="$1" src="$2" dest="$3" d s r="lib/clang/$LLVM_MAJOR" x f
+  local inst="$1" src="$2" dest="$3" d s r m x f
+  m="$(safe_c_llvm_major "$src")" || die "cannot read the safe-c LLVM major"
+  r="lib/clang/$m"
   d="$dest/libexec/safe-c"; s="$dest/share/safe-c"
   [ -x "$inst/bin/clang" ] || die "no clang in $inst"
-  [ -d "$inst/$r/include" ] || die "no resource directory $inst/$r (is the fork still LLVM $LLVM_MAJOR?)"
+  [ -d "$inst/$r/include" ] || die "no resource directory $inst/$r (safe-c is LLVM $m)"
   rm -rf "$d" "$s"
   mkdir -p "$d/bin" "$d/lib/clang" "$s/licenses"
   cp -L "$inst/bin/clang" "$d/bin/clang"

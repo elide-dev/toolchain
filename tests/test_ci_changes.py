@@ -47,11 +47,20 @@ class ClassificationTest(unittest.TestCase):
                       ['src/safe-cx/a.c'], ['scripts/stages/65-safe-c.sh.orig']):
             with self.subTest(paths=paths):
                 self.assertTrue(CI.requires_full(paths))
-        for paths in (['README.md'], ['scripts/lib/platform.sh'], ['bzl/MODULE.bazel'], ['safe-c-other/x.c'],
-                      ['docs/safe-c.md'], ['tests/unit/safe-c.test.sh']):
+        for paths in (['README.md'], ['bzl/MODULE.bazel'], ['safe-c-other/x.c'], ['docs/safe-c.md'],
+                      ['tests/unit/safe-c.test.sh'], ['scripts/components/zlib.sh'],
+                      ['scripts/verify/sanitizers.sh'], ['scripts/stages/30-llvm.sh'], ['src/elide-toolchain']):
             with self.subTest(paths=paths):
                 self.assertFalse(CI.requires_safe_c(paths))
         self.assertTrue(CI.requires_safe_c([]))
+        # Files the Safe C job shares with the main build select both.
+        for path in ('scripts/lib/safe-c.sh', 'scripts/lib/platform.sh', 'scripts/lib/cmake.sh', '.gitmodules',
+                     'build.sh', 'vars.sh', 'scripts/verify/hardening.sh', 'scripts/verify/checks.sh',
+                     'scripts/verify/elf.sh', 'scripts/prune-ci-caches.sh'):
+            with self.subTest(path=path):
+                self.assertTrue(CI.safe_c_shared(path))
+                self.assertTrue(CI.requires_safe_c([path]))
+                self.assertTrue(CI.requires_full([path]))
 
     def test_safe_c_pins(self):
         before = b'A=1\nSAFE_C_REV=aaa\nSAFE_C_BUILD_BUNDLE=2026.12.2\nB=2\n'
@@ -59,6 +68,8 @@ class ClassificationTest(unittest.TestCase):
                          CI.without_safe_c_pins(b'A=1\nSAFE_C_REV=bbb\nSAFE_C_BUILD_BUNDLE=2026.12.3\nB=2\n'))
         self.assertNotEqual(CI.without_safe_c_pins(before),
                             CI.without_safe_c_pins(b'A=2\nSAFE_C_REV=aaa\nSAFE_C_BUILD_BUNDLE=2026.12.2\nB=2\n'))
+        self.assertEqual(CI.safe_c_pins(before), [b'SAFE_C_REV=aaa\n', b'SAFE_C_BUILD_BUNDLE=2026.12.2\n'])
+        self.assertEqual(CI.safe_c_pins(b'# SAFE_C_REV=x\nX=SAFE_C_REV\n'), [])
         # Only whole SAFE_C_* assignments; a comment or another variable mentioning them is not one.
         self.assertNotEqual(CI.without_safe_c_pins(b'X=SAFE_C_REV\n'), CI.without_safe_c_pins(b'X=other\n'))
 
@@ -138,6 +149,27 @@ class ClassificationTest(unittest.TestCase):
             (root / 'versions.env').write_text('LLVM_REV=2\nSAFE_C_REV=' + '2' * 40 + '\n')
             other = commit()
             self.assertEqual(classify(bumped, other), (0, 'full=true\nbazel=false\nsafe_c=false\n'))
+            # A SAFE_C_* change together with other lines: both the native matrix and the add-on.
+            (root / 'versions.env').write_text('LLVM_REV=3\nSAFE_C_REV=' + '2' * 40 + '\nSAFE_C_X=1\n')
+            mixed = commit()
+            self.assertEqual(classify(other, mixed), (0, 'full=true\nbazel=false\nsafe_c=true\n'))
+            # A shared library the stage sources, and the submodule's .gitmodules stanza.
+            (root / 'scripts' / 'lib').mkdir(parents=True)
+            (root / 'scripts' / 'lib' / 'safe-c.sh').write_text('safe_c_enabled() { :; }\n')
+            shared = commit()
+            self.assertEqual(classify(mixed, shared), (0, 'full=true\nbazel=false\nsafe_c=true\n'))
+            (root / '.gitmodules').write_text('[submodule "safe-c"]\n\tpath = safe-c\n\tupdate = none\n')
+            modules = commit()
+            self.assertEqual(classify(shared, modules), (0, 'full=true\nbazel=false\nsafe_c=true\n'))
+            # A license-notice-only change to a shared file selects neither.
+            (root / 'scripts' / 'lib' / 'safe-c.sh').write_text('# Copyright the Elide Toolchain contributors.\n'
+                                                              '# SPDX-License-Identifier: Apache-2.0 OR MIT\n'
+                                                              'safe_c_enabled() { :; }\n')
+            shared_notice = commit()
+            self.assertEqual(classify(modules, shared_notice), (0, 'full=false\nbazel=false\nsafe_c=false\n'))
+            (root / 'scripts' / 'lib' / 'safe-c.sh').chmod(0o755)
+            shared_mode = commit()
+            self.assertEqual(classify(shared_notice, shared_mode), (0, 'full=true\nbazel=false\nsafe_c=true\n'))
             code, output = classify('missing-revision', docs)
             self.assertNotEqual(code, 0)
             self.assertEqual(output, '')

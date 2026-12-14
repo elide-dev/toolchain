@@ -154,11 +154,16 @@ assert_contains "$(USE_CCACHE=yes PATH="$T/fakebin:$PATH" safe_c_cmake_args linu
   "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
 
 # install_safe_c_tree: the cmake install prefix and the fork's header sets into the bundle layout.
-I="$T/inst"; S="$T/src"; D="$T/out/elide-toolchain"
-mkdir -p "$I/bin" "$I/lib/clang/$LLVM_MAJOR/include" "$S/safe-c-std/tests" "$S/safe-c-std/misuse" \
-  "$S/safe-c-types/openssl" "$S/safe-c-types/tests" "$S/safe-cxx-std/safe" "$D/bin"
+# The resource directory follows the fork's LLVM major (99 here), not the main build's LLVM_MAJOR.
+I="$T/inst"; S="$T/src"; D="$T/out/elide-toolchain"; FM=99
+mkdir -p "$I/bin" "$I/lib/clang/$FM/include" "$S/safe-c-std/tests" "$S/safe-c-std/misuse" \
+  "$S/safe-c-types/openssl" "$S/safe-c-types/tests" "$S/safe-cxx-std/safe" "$D/bin" "$S/cmake/Modules"
+assert_fails bash -c "source '$ROOT_DIR/scripts/lib/common.sh'; source '$ROOT_DIR/scripts/lib/safe-c.sh'; safe_c_llvm_major '$S'" 2>/dev/null
+printf 'if(NOT DEFINED LLVM_VERSION_MAJOR)\n  set(LLVM_VERSION_MAJOR %s)\nendif()\nif(NOT DEFINED LLVM_VERSION_MINOR)\n  set(LLVM_VERSION_MINOR 1)\nendif()\n' "$FM" \
+  > "$S/cmake/Modules/LLVMVersion.cmake"
+assert_eq "$(safe_c_llvm_major "$S")" "$FM" "fork LLVM major from LLVMVersion.cmake"
 printf '#!/bin/sh\n' > "$I/bin/clang"; chmod +x "$I/bin/clang"; ln -s clang "$I/bin/clang++"; ln -s clang "$I/bin/clang-23"
-: > "$I/lib/clang/$LLVM_MAJOR/include/safec.h"; : > "$I/lib/clang/$LLVM_MAJOR/include/safec-libc.apinotes"
+: > "$I/lib/clang/$FM/include/safec.h"; : > "$I/lib/clang/$FM/include/safec-libc.apinotes"
 : > "$S/safe-c-std/text.h"; : > "$S/safe-c-std/tests/t.c"; : > "$S/safe-c-std/misuse/a1.c"
 : > "$S/safe-c-types/openssl/ssl.h"; : > "$S/safe-c-types/tests/zlib.c"; : > "$S/safe-c-types/README.md"
 : > "$S/safe-cxx-std/safe/fd.hpp"; : > "$S/safe-cxx-std/README.md"; : > "$S/LICENSE.TXT"
@@ -166,8 +171,8 @@ install_safe_c_tree "$I" "$S" "$D"
 assert_ok test -x "$D/libexec/safe-c/bin/clang"
 assert_ok test -L "$D/libexec/safe-c/bin/clang++"
 assert_eq "$(readlink "$D/libexec/safe-c/bin/clang++")" clang
-assert_file "$D/libexec/safe-c/lib/clang/$LLVM_MAJOR/include/safec.h"
-assert_file "$D/libexec/safe-c/lib/clang/$LLVM_MAJOR/include/safec-libc.apinotes"
+assert_file "$D/libexec/safe-c/lib/clang/$FM/include/safec.h"
+assert_file "$D/libexec/safe-c/lib/clang/$FM/include/safec-libc.apinotes"
 assert_eq "$(readlink "$D/libexec/safe-c/include")" "../../include" "libc++ headers come from the main bundle"
 assert_file "$D/share/safe-c/safe-c-std/text.h"
 assert_file "$D/share/safe-c/safe-c-types/openssl/ssl.h"
@@ -177,6 +182,31 @@ assert_fails test -e "$D/share/safe-c/safe-c-std/tests"
 assert_fails test -e "$D/share/safe-c/safe-c-std/misuse"
 assert_fails test -e "$D/share/safe-c/safe-c-types/tests"
 assert_eq "$(find "$D/libexec" -type l -lname '/*' | head -1)" "" "relative symlinks only"
+
+# safe_c_cf_markers: a probe that fails to compile or link dies; one that links without the note
+# yields "unavailable" only for a build bundle listed in SAFE_C_CF_UNMARKED_BUNDLES.
+CB="$T/cfbb"; mkdir -p "$CB/bin"
+cf_fake() { # LINK (ok|fail) NOTE (yes|no)
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\n[ %s = ok ] || { echo "ld: error: cannot find crt1.o" >&2; exit 1; }\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && echo probe > "$2"; shift; done\n' "$1" > "$CB/bin/$G-clang++"
+  if [ "$2" = yes ]; then printf '#!/bin/sh\necho "  Properties: x86 feature: IBT, SHSTK"\n' > "$CB/bin/llvm-readelf"
+  else printf '#!/bin/sh\necho "  Build ID: 00"\n' > "$CB/bin/llvm-readelf"; fi
+  chmod +x "$CB/bin/$G-clang++" "$CB/bin/llvm-readelf"
+}
+cfm() { (safe_c_cf_markers "$CB" "$G" "$T/probe-$RANDOM") 2>"$T/cferr"; }
+cf_fake ok yes; assert_eq "$(cfm)" required "marked probe: required"
+cf_fake ok no; assert_eq "$(SAFE_C_BUILD_BUNDLE=2026.12.2 SAFE_C_CF_UNMARKED_BUNDLES="2026.12.1 2026.12.2" cfm)" unavailable "listed unmarked bundle"
+cf_fake ok no; out="$(SAFE_C_BUILD_BUNDLE=2026.12.5 SAFE_C_CF_UNMARKED_BUNDLES=2026.12.2 cfm)"; rc=$?
+assert_eq "$rc" 1 "unlisted bundle without the note dies"; assert_eq "$out" "" "no cfMarkers printed"
+assert_contains "$(cat "$T/cferr")" "not in SAFE_C_CF_UNMARKED_BUNDLES"
+cf_fake fail no; out="$(SAFE_C_BUILD_BUNDLE=2026.12.2 SAFE_C_CF_UNMARKED_BUNDLES=2026.12.2 cfm)"; rc=$?
+assert_eq "$rc" 1 "probe link failure dies even for a listed bundle"; assert_eq "$out" "" "link failure is not unavailable"
+assert_contains "$(cat "$T/cferr")" "cannot compile and link the control-flow probe"
+assert_eq "$(ALL_TARGETS=arm64-apple-darwin; safe_c_cf_markers "$CB" arm64-apple-darwin "$T/probe-d")" none
+assert_contains "$(sed -n '/^SAFE_C_CF_UNMARKED_BUNDLES=/p' "$ROOT_DIR/versions.env")" "$SAFE_C_BUILD_BUNDLE"
+assert_ok safe_c_cf_unmarked_allowed 2026.12.2
+assert_fails safe_c_cf_unmarked_allowed 2026.12.20
+assert_fails safe_c_cf_unmarked_allowed ""
 
 # package_safe_c_addon: only the add-on's paths, with a checksum, never the main bundle's files.
 : > "$D/bin/clang"; mkdir -p "$D/share/elide-toolchain"; echo 2026.12.9 > "$D/share/elide-toolchain/VERSION"
@@ -201,7 +231,8 @@ V="$T/verify"; VB="$V/out/elide-toolchain"
 mkdir -p "$VB/bin" "$VB/share/elide-toolchain" "$VB/libexec/safe-c/bin" "$VB/share/safe-c/licenses"
 for t in $G $M; do : > "$VB/bin/$t.cfg"; done
 echo 2026.12.9 > "$VB/share/elide-toolchain/VERSION"
-fake_clang() { # MODE: good | nyi | accept
+fake_clang() { # MODE: good | nyi | accept | split; [BUILD_BUNDLE recorded in the add-on's metadata]
+  local rec="${2:-$SAFE_C_BUILD_BUNDLE}"
   cat > "$VB/libexec/safe-c/bin/clang" <<EOF
 #!/bin/sh
 mode=$1 o="" src=""
@@ -212,6 +243,7 @@ done
 want=\$(sed -n 's#^// expect-error: ##p' "\$src")
 if [ -n "\$want" ] && [ "\$mode" != accept ]; then
   case "\$mode:\$src" in nyi:*uaf.c) echo "error: ClangIR code gen Not Yet Implemented: x" >&2; exit 1 ;; esac
+  [ "\$mode" = split ] && { echo "\$src:7:3: error: something else" >&2; echo "note: \$want" >&2; exit 1; }
   echo "\$src:7:3: error: \$want" >&2; exit 1
 fi
 [ -z "\$o" ] || echo obj > "\$o"
@@ -222,8 +254,9 @@ EOF
   # shellcheck disable=SC2016
   (ELIDE_OUT_DIR="$V/out" ELIDE_DIST_DIR="$V/dist" XZ_LEVEL=0 bash -c '
     source "$ROOT_DIR/scripts/lib/env.sh"; source "$ROOT_DIR/scripts/stages/65-safe-c.sh"
-    install_safe_c_frontends "$BUNDLE_DIR"; safe_c_addon_json unavailable > "$BUNDLE_DIR/share/safe-c/safe-c.addon.json"
-    package_safe_c_addon' 2>/dev/null)
+    install_safe_c_frontends "$BUNDLE_DIR"
+    SAFE_C_BUILD_BUNDLE="$1" safe_c_addon_json unavailable > "$BUNDLE_DIR/share/safe-c/safe-c.addon.json"
+    package_safe_c_addon' _ "$rec" 2>/dev/null)
 }
 vrun() { ELIDE_CACHE_DIR="$V/cache" bash "$ROOT_DIR/scripts/verify/safe-c.sh" "$V/bundle.tar.xz" "$V/dist/$(safe_c_asset_name)" 2>&1; }
 fake_clang good; out="$(vrun)"; rc=$?
@@ -234,6 +267,14 @@ assert_contains "$out" "skip  safe-c control-flow note"
 fake_clang nyi; out="$(vrun)"; rc=$?
 assert_eq "$rc" 1 "a ClangIR NYI is a failure"
 assert_contains "$out" "FAIL  safe-c canary uaf.c $G: ClangIR not-yet-implemented path"
+fake_clang split; out="$(vrun)"; rc=$?
+assert_eq "$rc" 1 "the expected text must be on an error: line"
+assert_contains "$out" "FAIL  safe-c canary oob.c $G: no '"
+# cfMarkers unavailable is accepted only for a build bundle in SAFE_C_CF_UNMARKED_BUNDLES.
+fake_clang good 2026.12.5; out="$(vrun)"; rc=$?
+assert_eq "$rc" 1 "unavailable for an unlisted build bundle fails"
+assert_contains "$out" "FAIL  safe-c control-flow note"
+assert_contains "$out" "2026.12.5 not in SAFE_C_CF_UNMARKED_BUNDLES"
 fake_clang accept; out="$(vrun)"; rc=$?
 assert_eq "$rc" 1 "an accepted canary is a failure"
 assert_contains "$out" "FAIL  safe-c canary oob.c $M: accepted"

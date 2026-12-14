@@ -50,6 +50,18 @@ class GateTest(unittest.TestCase):
                     )
                     self.assertEqual(result.returncode == 0, expected, result.stderr.decode())
 
+    def test_safe_c_selected_only_by_its_inputs(self):
+        # The add-on builds from pinned sources, so a native change (full) must not select it on
+        # any event: the job condition and the gate's SAFE_C_WANTED read only the safe_c output.
+        for workflow in ('on.pr.yml', 'on.push.yml', 'on.queue.yml'):
+            text = (ROOT / '.github/workflows' / workflow).read_text()
+            job = text.split('  safe-c:\n', 1)[1].split('\n  gate:\n', 1)[0]
+            condition = next(line for line in job.splitlines() if line.strip().startswith('if:'))
+            with self.subTest(workflow=workflow):
+                self.assertIn("needs.changes.outputs.safe_c == 'true'", condition)
+                self.assertNotIn('outputs.full', condition)
+                self.assertIn('SAFE_C_WANTED: ${{ needs.changes.outputs.safe_c }}\n', text)
+
 
 if __name__ == '__main__':
     unittest.main()

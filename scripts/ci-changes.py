@@ -43,15 +43,37 @@ def requires_bazel(paths):
 
 # The Safe C add-on (docs/safe-c.md): its job (job.safe-c.yml) builds and checks it. Stage 65 runs
 # only with BUILD_SAFE_C=yes and nothing the main bundle builds or packages reads these paths, so
-# alone they skip the native matrix. scripts/lib/safe-c.sh is not one: stages 00 and 90 read it.
+# alone they skip the native matrix. scripts/lib/safe-c.sh is not one (stages 00 and 90 read it):
+# see SAFE_C_SHARED.
 SAFE_C_FILES = {'safe-c', 'scripts/stages/65-safe-c.sh', 'scripts/verify/safe-c.sh',
                 '.github/workflows/job.safe-c.yml'}
 SAFE_C_PREFIXES = ('src/safe-c/', 'tests/fixtures/safe-c/')
 SAFE_C_PIN = re.compile(rb'^SAFE_C_[A-Z0-9_]*=[^\n]*\n?', re.M)
+# Files the Safe C job also runs that the main build shares: they select the job but never exempt the
+# native matrix. Stage 65 runs through build.sh, which sources vars.sh and every scripts/lib/ file
+# (env.sh); it sources verify/hardening.sh; verify/safe-c.sh uses verify/checks.sh and elf.sh; the
+# job prunes caches and checks the submodule out from .gitmodules. versions.env selects it through
+# its SAFE_C_* assignments (safe_c_pins). Files those only source without calling (scripts/
+# components/, verify/checks-pgo.sh, verify/sanitizers.sh) stay out: a parse error there breaks the
+# main build too.
+SAFE_C_SHARED = {'.gitmodules', 'build.sh', 'vars.sh', 'scripts/verify/hardening.sh',
+                 'scripts/verify/checks.sh', 'scripts/verify/elf.sh', 'scripts/prune-ci-caches.sh'}
+SAFE_C_SHARED_PREFIXES = ('scripts/lib/',)
 
 
 def safe_c_path(path):
+    """The add-on's own paths: they select the Safe C job and alone skip the native matrix."""
     return path in SAFE_C_FILES or path.startswith(SAFE_C_PREFIXES)
+
+
+def safe_c_shared(path):
+    """Shared with the main build: selects the Safe C job without exempting the native matrix."""
+    return path in SAFE_C_SHARED or path.startswith(SAFE_C_SHARED_PREFIXES)
+
+
+def safe_c_pins(content):
+    """versions.env's SAFE_C_* assignments."""
+    return SAFE_C_PIN.findall(content)
 
 
 def without_safe_c_pins(content):
@@ -60,8 +82,8 @@ def without_safe_c_pins(content):
 
 
 def requires_safe_c(paths):
-    """Path-only: an empty or unknown diff runs the job."""
-    return not paths or any(safe_c_path(path) for path in paths)
+    """Path-only: an empty or unknown diff runs the job (versions.env needs content: classify)."""
+    return not paths or any(safe_c_path(path) or safe_c_shared(path) for path in paths)
 
 
 def requires_full(paths):
@@ -116,13 +138,22 @@ def classify(base, head):
         if fast_path(path):
             continue
         old, new = entry(base, path), entry(head, path)
+        if path == 'versions.env':
+            # Any change to a SAFE_C_* assignment selects the job, whatever else changed.
+            pins = [safe_c_pins(git('cat-file', 'blob', e[2])) if e and e[1] == 'blob' else None
+                    for e in (old, new)]
+            if pins[0] is None or pins[0] != pins[1]:
+                safe_c = True
         if old and new and old[0] == new[0] and old[0] in {'100644', '100755'}:
             before, after = git('cat-file', 'blob', old[2]), git('cat-file', 'blob', new[2])
             if without_notice(before) == without_notice(after):
                 continue
-            # A Safe C pin move edits only SAFE_C_* lines of versions.env.
+        # A shared file changed beyond its license notice: the add-on job runs too.
+        if safe_c_shared(path):
+            safe_c = True
+        if old and new and old[0] == new[0] and old[0] in {'100644', '100755'}:
+            # A Safe C pin move that edits only SAFE_C_* lines of versions.env skips the native matrix.
             if path == 'versions.env' and without_safe_c_pins(before) == without_safe_c_pins(after):
-                safe_c = True
                 continue
             if any(e['path'] == path and e['before'] == old[2] and e['after'] == new[2]
                    for e in exemptions):

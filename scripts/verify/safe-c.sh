@@ -11,9 +11,9 @@
 # Both archives are extracted under a path with a space. For every triple of the bundle: clean C and
 # C++ fixtures pass the checkers (-fsyntax-only, exit 0), and the canaries (tests/fixtures/safe-c/
 # oob.c, uaf.c, dangling.cpp) are rejected with the Safe C diagnostic named by their
-# `expect-error:` line, not for a missing header or a ClangIR not-yet-implemented path. Then the
-# add-on's clang: glibc floor and no libstdc++/libgcc_s (Linux), the CET/BTI note when the build
-# bundle could produce it, minos <= MACOS_MIN (darwin); the refusals (version skew, add-on missing);
+# `expect-error:` line (on an `error:` line), not for a missing header or a ClangIR not-yet-implemented path. Then the
+# add-on's clang: glibc floor and no libstdc++/libgcc_s (Linux), the CET/BTI note unless its build
+# bundle is listed in SAFE_C_CF_UNMARKED_BUNDLES, minos <= MACOS_MIN (darwin); the refusals (version skew, add-on missing);
 # and the whole tree again after moving it to another path with a space.
 # Sourceable: check_safe_c ROOT TRIPLE [LABEL] and check_safe_c_binary ROOT.
 
@@ -53,7 +53,7 @@ check_safe_c() {
       fail "safe-c canary $f $t$label" "ClangIR not-yet-implemented path, not a Safe C diagnostic: $(grep -E "$SAFE_C_NYI" <<< "$out" | head -n 3)"
     elif grep -qE "file not found|unknown argument|unsupported option" <<< "$out"; then
       fail "safe-c canary $f $t$label" "rejected for the wrong reason: $(head -n 5 <<< "$out")"
-    elif grep -qF -- "$want" <<< "$out" && grep -q 'error:' <<< "$out"; then
+    elif grep 'error:' <<< "$out" | grep -qF -- "$want"; then
       pass "safe-c canary $f $t$label"
     else
       fail "safe-c canary $f $t$label" "no '$want': $(head -n 5 <<< "$out")"
@@ -64,9 +64,10 @@ check_safe_c() {
 
 # check_safe_c_binary ROOT — the add-on's clang obeys the bundle's floors and markers.
 check_safe_c_binary() {
-  local root="$1" bin="$1/libexec/safe-c/bin/clang" meta cf t v libs minos
+  local root="$1" bin="$1/libexec/safe-c/bin/clang" meta cf bb t v libs minos
   meta="$root/share/safe-c/safe-c.addon.json"
   cf="$(sed -n 's/^ *"cfMarkers": *"\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
+  bb="$(sed -n 's/^ *"buildBundle": *"\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
   t="$(sed -n 's/^ *"defaultTriple": *"\([^"]*\)".*/\1/p' "$meta" | head -n 1)"
   if [ "$HOST_OS" = linux ]; then
     v="$(glibc_floor_violations "$bin")"
@@ -75,11 +76,11 @@ check_safe_c_binary() {
     if [ -z "$v" ]; then pass "safe-c glibc floor"; else fail "safe-c glibc floor" "$v"; fi
     if cf_note_ok "$(triple_cpu "$t")" "$("$(readelf_bin)" -n "$bin" 2>/dev/null)"; then
       pass "safe-c control-flow note ($(cf_marker_features "$(triple_cpu "$t")"))"
-    elif [ "$cf" = unavailable ]; then
-      warn "safe-c clang has no control-flow note: build bundle $SAFE_C_BUILD_BUNDLE cannot link marked binaries (cfMarkers: unavailable)"
+    elif [ "$cf" = unavailable ] && safe_c_cf_unmarked_allowed "$bb"; then
+      warn "safe-c clang has no control-flow note: build bundle $bb predates marked runtimes (cfMarkers: unavailable, SAFE_C_CF_UNMARKED_BUNDLES)"
       printf 'skip  safe-c control-flow note: build bundle predates CET/BTI-marked runtimes\n'
     else
-      fail "safe-c control-flow note" "missing $(cf_marker_features "$(triple_cpu "$t")") (cfMarkers: ${cf:-unset})"
+      fail "safe-c control-flow note" "missing $(cf_marker_features "$(triple_cpu "$t")") (cfMarkers: ${cf:-unset}, build bundle ${bb:-unset} not in SAFE_C_CF_UNMARKED_BUNDLES)"
     fi
   else
     minos="$(vtool -show-build "$bin" 2>/dev/null | awk '/minos/ && !m {m = $2} END {print m}')"

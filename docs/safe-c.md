@@ -49,9 +49,10 @@ x86_64-unknown-linux-musl-safecc -fsyntax-only -Iinclude a.c   # any triple of t
 
 The front-ends are POSIX sh, resolve the bundle from their own location (relocatable, spaces in
 paths are fine, symlinks to them work; a link named `safecc`/`safec++`/`<triple>-safecc` keeps that
-meaning), and exit 2 before running anything when the add-on is not installed
-(`safe-c add-on not installed`), when it belongs to another bundle version, or when the triple has
-no cfg. A later `-std=` overrides `-std=c++20`. On macOS the SDK comes from `SDKROOT` or `xcrun`, as
+meaning). A bundle without the add-on has no `safecc` at all. The front-ends exit 2 before running
+anything when the install is damaged or partial (`safe-c add-on not installed`: the front-end is
+there but `libexec/safe-c` is not), when the add-on belongs to another bundle version, or when the
+triple has no cfg. A later `-std=` overrides `-std=c++20`. On macOS the SDK comes from `SDKROOT` or `xcrun`, as
 for the bundle's clang. Safe C++ needs libc++: the Linux cfgs select the bundle's, macOS uses the
 SDK's.
 
@@ -117,9 +118,12 @@ other stages build:
 **Control-flow markers.** The binary is compiled with the CET/BTI flag, but the note survives only
 if every linked input carries it. Stage 65 links a probe with the build bundle and records the
 result in `safe-c.addon.json` (`cfMarkers`): `required` (the add-on's clang must carry the note;
-checked), `unavailable` (the build bundle's runtimes and startup objects predate the markers, as
-2026.12.2's do; the note is absent and nothing claims it) or `none` (darwin). Moving
-`SAFE_C_BUILD_BUNDLE` to a release with marked runtimes makes the note required.
+checked), `unavailable` or `none` (darwin). A probe that does not compile or link fails the stage.
+`unavailable` (the probe links without the note) is accepted only for a build bundle listed in
+`SAFE_C_CF_UNMARKED_BUNDLES` in `versions.env`, whose runtimes and startup objects predate the
+markers (2026.12.2); for any other build bundle the stage and the verify script fail. The note is
+then absent and nothing claims it. Moving `SAFE_C_BUILD_BUNDLE` to a release with marked runtimes
+makes the note required.
 
 ## Verification
 
@@ -128,13 +132,15 @@ space, and for every triple of the bundle:
 
 - `tests/fixtures/safe-c/clean.c` and `clean.cpp` pass the checkers (`-fsyntax-only`, exit 0, no
   error); `clean.c` also compiles with `-c`.
-- The canaries are rejected with the Safe C diagnostic on their `expect-error:` line, taken from the
+- The canaries are rejected with the Safe C diagnostic on their `expect-error:` line (that text on
+  an `error:` line of the output), taken from the
   fork's own tests: `oob.c` (out of bounds through a single pointer), `uaf.c` (use after free,
   ClangIR ownership), `dangling.cpp` (a reference outlives its local). A rejection for a missing
   header, an unknown option or a ClangIR not-yet-implemented path is a failure.
 - The add-on's clang: no glibc requirement above 2.17 and no shared libstdc++/libgcc_s/libc++
-  (Linux), the property note as `cfMarkers` says, `minos` at most 11.0 (darwin).
-- The front-ends refuse another bundle version and a missing add-on (exit 2).
+  (Linux), the property note unless `cfMarkers` is `unavailable` for a build bundle listed in
+  `SAFE_C_CF_UNMARKED_BUNDLES`, `minos` at most 11.0 (darwin).
+- The front-ends refuse another bundle version and a partial install (exit 2).
 - All of it again after moving the bundle to another path with a space.
 
 `tests/unit/safe-c.test.sh` covers the front-ends' arguments (with a fake clang), the refusals,
@@ -147,10 +153,14 @@ built.
 same-repository code only: on pull requests and in the merge queue when the change classifier's
 `safe_c` output selects it (the `safe-c` gitlink, `SAFE_C_*` lines of `versions.env`,
 `scripts/stages/65-safe-c.sh`, `src/safe-c/`, `scripts/verify/safe-c.sh`, `tests/fixtures/safe-c/`,
-the job's workflow), on every main push that changes those or any native input, and on releases.
-Those paths alone do not run the main native matrix. ccache and downloads use the usual scopes
-with a `-safe-c` suffix (`main-safe-c`, `review-<PR>-safe-c`, `release-safe-c`; see [CI](ci.md)),
-so a failed run resumes from its object cache. Outside releases the add-on is versioned as
+the job's workflow, and the files it shares with the main build: `.gitmodules`, `build.sh`,
+`vars.sh`, `scripts/lib/`, `scripts/verify/{hardening,checks,elf}.sh`, the cache pruner; those
+also run the native matrix), on main pushes that change those, and on releases. The add-on builds from
+the pinned fork and the pinned build bundle, so other native changes on main do not select it.
+Those paths alone do not run the main native matrix. Outside releases ccache and downloads use the
+usual scopes with a `-safe-c` suffix (`main-safe-c`, `review-<PR>-safe-c`; see [CI](ci.md)), so a
+failed run resumes from its object cache; a release build uses the release pool's private,
+disposable caches. Outside releases the add-on is versioned as
 `SAFE_C_BUILD_BUNDLE` and verified over that release. A release builds it on the disposable
 release pool, verifies it over the bundle the same release just built, attests it with the other
 release files and publishes it with its checksum; publication fails without all three.

@@ -22,6 +22,25 @@ safe_c_build_bundle_sha256() { # OS ARCH — empty when no platform pin exists
   printf '%s\n' "${!v:-}"
 }
 
+# safe_c_cf_unmarked_allowed BUILD_BUNDLE — status 0 when that build bundle is listed in
+# SAFE_C_CF_UNMARKED_BUNDLES (versions.env): released before its runtimes carried CET/BTI property
+# notes, so an add-on built with it may lack the note. Any other bundle must produce the note.
+safe_c_cf_unmarked_allowed() {
+  local b
+  for b in ${SAFE_C_CF_UNMARKED_BUNDLES:-}; do [ "$b" = "$1" ] && return 0; done
+  return 1
+}
+
+# safe_c_llvm_major SAFE_C_SRC — the fork's LLVM major (its resource directory lib/clang/<major>),
+# from cmake/Modules/LLVMVersion.cmake; not the main build's LLVM_MAJOR.
+safe_c_llvm_major() {
+  local f="$1/cmake/Modules/LLVMVersion.cmake" m
+  [ -f "$f" ] || die "safe-c has no cmake/Modules/LLVMVersion.cmake"
+  m="$(sed -n 's/^[[:space:]]*set(LLVM_VERSION_MAJOR[[:space:]][[:space:]]*\([0-9][0-9]*\)[[:space:]]*).*/\1/p' "$f" | head -n 1)"
+  [ -n "$m" ] || die "no LLVM_VERSION_MAJOR in $f"
+  printf '%s\n' "$m"
+}
+
 safe_c_asset_name() {
   printf '%s-%s-%s-%s-safe-c.tar.xz\n' "$TOOLCHAIN_NAME" "$TOOLCHAIN_VERSION" "$HOST_OS" "$HOST_ARCH"
 }
