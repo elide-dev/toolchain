@@ -50,8 +50,18 @@ jobs:
     with:
       version: ${{ github.ref_name }}
       isolated-release: true
+  cosmo:
+    # The cosmo add-on of this release and its corresponding sources, verified over this release's
+    # own bundles (docs/cosmo.md).
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/job.cosmo.yml
+    with:
+      version: ${{ github.ref_name }}
+      isolated-release: true
   provenance:
-    needs: [build, e2e, safe-c]
+    needs: [build, e2e, safe-c, cosmo]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -73,7 +83,9 @@ jobs:
           for platform in linux-amd64 linux-arm64 darwin-arm64; do
             test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-$platform.tar.xz"
             test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-$platform-safe-c.tar.xz"
+            test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-$platform-cosmo.tar.xz"
           done
+          test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-cosmo-sources.tar.xz"
       - name: Attest all release files
         uses: elide-dev/build-infra/actions/release-provenance@3eecad655ae4ed7841addfad8de7d11e1fbf33eb
         with:

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 import { describe, expect, test } from "bun:test";
 import {
-  ADDONS, addonAssetName, addonRequired, extraAddonAssetName, parseAddon, assetName, detectPlatform, envArgs, parseSanitizer, mirrorUrl, normalizeVersion, parseEnvJson,
+  ADDONS, addonAssetName, addonMetaPath, addonRequired, extraAddonAssetName, parseAddon, assetName, detectPlatform, envArgs, parseSanitizer, mirrorUrl, normalizeVersion, parseEnvJson,
   parsePlatformOverride, parseSha256File, releaseUrl, resolveVersion,
 } from "./lib";
 
@@ -136,7 +136,8 @@ describe("extra add-ons (addon input)", () => {
   const linux = { os: "linux", arch: "amd64" } as const;
   const mac = { os: "darwin", arch: "arm64" } as const;
   test("parses the input", () => {
-    expect(ADDONS).toEqual(["safe-c"]);
+    expect(ADDONS).toEqual(["safe-c", "cosmo"]);
+    expect(parseAddon("Cosmo")).toBe("cosmo");
     expect(parseAddon("")).toBeNull();
     expect(parseAddon(" Safe-C ")).toBe("safe-c");
     expect(() => parseAddon("safec")).toThrow(/Invalid addon input/);
@@ -149,5 +150,10 @@ describe("extra add-ons (addon input)", () => {
     expect(extraAddonAssetName("2026.12.3", mac, "safe-c")).toBe("elide-toolchain-2026.12.3-darwin-arm64-safe-c.tar.xz");
     const main = assetName("2026.12.3", mac);
     expect(extraAddonAssetName("2026.12.3", mac, "safe-c").length).toBeGreaterThan(main.length);
+  });
+  test("cosmo is published for every bundle platform with its metadata under share/cosmo", () => {
+    expect(extraAddonAssetName("2026.12.3", linux, "cosmo")).toBe("elide-toolchain-2026.12.3-linux-amd64-cosmo.tar.xz");
+    expect(extraAddonAssetName("2026.12.3", mac, "cosmo")).toBe("elide-toolchain-2026.12.3-darwin-arm64-cosmo.tar.xz");
+    expect(addonMetaPath("cosmo")).toEqual(["share", "cosmo", "cosmo.addon.json"]);
   });
 });

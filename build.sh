@@ -28,6 +28,7 @@ STAGES=(
   55-rust
   60-sanitizer-addons
   65-safe-c
+  66-cosmo
   90-package
   95-verify
 )
@@ -46,7 +47,7 @@ Usage: ./build.sh [options]
 
 Stages: 00-sources 10-llvm-stage1 20-libc-gnu 21-libc-musl 30-runtimes 31-sanitizer-runtimes
         35-mimalloc 36-llvm-deps 40-llvm-stage2 45-propeller 50-components 55-rust
-        60-sanitizer-addons 65-safe-c 90-package 95-verify
+        60-sanitizer-addons 65-safe-c 66-cosmo 90-package 95-verify
 EOF
 }
 
@@ -118,6 +119,8 @@ prune_build_trees() {
     60-sanitizer-addons) [ "$HOST_OS" = linux ] || return 0; dirs=("$BUILD_DIR") ;;
     # The Safe C add-on is packaged by its own stage; nothing later reads its build tree.
     65-safe-c) dirs=("$BUILD_DIR/safe-c") ;;
+    # So is the cosmo add-on.
+    66-cosmo) dirs=("$BUILD_DIR/cosmo") ;;
     *) return 0 ;;
   esac
   for d in "${dirs[@]}"; do

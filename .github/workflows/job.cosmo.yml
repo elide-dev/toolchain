@@ -1,0 +1,156 @@
+name: "Job - Cosmo add-on"
+
+# The Cosmopolitan add-on (docs/cosmo.md, issue #81): stage 66 repackages the pinned cosmocc with
+# superconfigure's GCC/binutils and a wrapper to the bundle's clang (no compiler build), then
+# scripts/verify/cosmo.sh runs `cosmocc -mclang` and plain cosmocc over the bundle the add-on pairs
+# with: COSMO_PAIR_BUNDLE without a version, this release's own bundle with one. linux-amd64 also
+# fetches every pinned corresponding source (scripts/cosmo-sources.sh); a release publishes them.
+# Runs on the self-hosted pools: callers run it only for same-repository code, never forks or Dependabot.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version: pair with this workflow's elide-toolchain-<os>-<arch> bundle artifact"
+        required: false
+        type: string
+        default: ""
+      isolated-release:
+        description: "Use the single-job release runner pool and private caches"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  cosmo:
+    name: "Cosmo (${{ matrix.os }}-${{ matrix.arch }})"
+    runs-on: ${{ inputs.isolated-release && matrix.release-runner || matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: amd64, runner: linux-amd64-cipool, release-runner: linux-amd64-toolchain-release }
+          - { os: linux, arch: arm64, runner: linux-arm64-cipool, release-runner: linux-arm64-toolchain-release }
+          - { os: darwin, arch: arm64, runner: darwin-arm64-cipool, release-runner: darwin-arm64-toolchain-release }
+    env:
+      INPUT_VERSION: ${{ inputs.version }}
+      BUILD_COSMO: "yes"
+    steps:
+      - name: "Setup: Harden Runner"
+        if: runner.os == 'Linux'
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - name: "Setup: Checkout"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - name: "Setup: Packages (Linux)"
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y --no-install-recommends python3 unzip xz-utils curl
+      - name: "Setup: Packages (macOS)"
+        if: matrix.os == 'darwin'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew="$(command -v brew || echo /opt/homebrew/bin/brew)"
+          "$brew" install --quiet bash xz
+          echo "$("$brew" --prefix)/bin" >> "$GITHUB_PATH"
+      - name: "Setup: Isolated release caches"
+        if: inputs.isolated-release
+        run: |
+          cache_root=$(mktemp -d "$RUNNER_TEMP/toolchain-release.XXXXXXXX")
+          mkdir -p "$cache_root/downloads"
+          echo "ELIDE_CACHE_DIR=$cache_root/downloads" >> "$GITHUB_ENV"
+      - name: "Setup: Download cache"
+        if: ${{ !inputs.isolated-release }}
+        # The usual scopes (docs/ci.md) with a `-cosmo` suffix; only pinned, checksummed downloads.
+        env:
+          CACHE_SCOPE: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || github.ref == 'refs/heads/main' && 'main' || format('review-{0}', github.event.number || github.run_id) }}
+        run: |
+          scope="$CACHE_SCOPE-cosmo"
+          bash scripts/prune-ci-caches.sh "$HOME/.cache/elide-toolchain/v2" "$scope"
+          c="$HOME/.cache/elide-toolchain/v2/$scope/${{ matrix.os }}-${{ matrix.arch }}"
+          mkdir -p "$c/downloads"
+          echo "ELIDE_CACHE_DIR=$c/downloads" >> "$GITHUB_ENV"
+      - name: "Setup: Version"
+        id: version
+        run: |
+          if [ -n "$INPUT_VERSION" ]; then
+            v="${INPUT_VERSION#v}"
+            if ! [[ "$v" =~ ^[0-9]{4}\.[1-9][0-9]?\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::invalid version '$INPUT_VERSION'"
+              exit 1
+            fi
+          else
+            v="$(. ./versions.env && echo "$COSMO_PAIR_BUNDLE")"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: "Build: Cosmo add-on"
+        env:
+          TOOLCHAIN_VERSION: ${{ steps.version.outputs.version }}
+          PRUNE_BUILD_TREES: "yes"
+        run: ./build.sh --clean --only 66-cosmo
+      - name: "Setup: Paired bundle (release)"
+        if: inputs.version != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: elide-toolchain-${{ matrix.os }}-${{ matrix.arch }}
+          path: paired
+      - name: "Verify: Cosmo add-on"
+        env:
+          TOOLCHAIN_VERSION: ${{ steps.version.outputs.version }}
+          OS_ARCH: ${{ matrix.os }}-${{ matrix.arch }}
+        run: |
+          addon="dist/elide-toolchain-$TOOLCHAIN_VERSION-$OS_ARCH-cosmo.tar.xz"
+          if [ -n "$INPUT_VERSION" ]; then
+            bash scripts/verify/cosmo.sh "paired/elide-toolchain-$TOOLCHAIN_VERSION-$OS_ARCH.tar.xz" "$addon"
+          else
+            bash scripts/verify/cosmo.sh --pinned "$addon"
+          fi
+      - name: "Build: Corresponding sources"
+        # Every pull request that selects this job re-fetches and checks the pinned sources too.
+        if: matrix.os == 'linux' && matrix.arch == 'amd64'
+        env:
+          TOOLCHAIN_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p sources
+          bash scripts/cosmo-sources.sh sources
+      - name: "Artifact: Cosmo add-on"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: elide-toolchain-${{ matrix.os }}-${{ matrix.arch }}-cosmo
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          path: dist/*-cosmo.tar.xz*
+      - name: "Artifact: Corresponding sources (release)"
+        if: inputs.version != '' && matrix.os == 'linux' && matrix.arch == 'amd64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: elide-toolchain-cosmo-sources
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          path: sources/*-cosmo-sources.tar.xz*
+      - name: "Artifact: Build logs"
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cosmo-build-logs-${{ matrix.os }}-${{ matrix.arch }}
+          overwrite: true
+          if-no-files-found: ignore
+          retention-days: 14
+          path: out/*/logs/

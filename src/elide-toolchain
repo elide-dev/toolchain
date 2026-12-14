@@ -13,8 +13,9 @@
 #             memprof-instrument | memprof-use=FILE   (prints ELIDE_{C,CXX,LD,RUST}FLAGS)
 #   elide-toolchain sanitizers [--target TRIPLE]
 #       SAN: asan tsan msan ubsan lsan hwasan safestack, or cfi (Clang CFI; x86_64 Linux, needs its add-on)
-#   elide-toolchain addon install sanitizer-SAN|safe-c [--from FILE|URL] [--no-verify]
+#   elide-toolchain addon install sanitizer-SAN|safe-c|cosmo [--from FILE|URL] [--no-verify]
 #       safe-c: the Safe C / Safe C++ checkers (bin/[<triple>-]safecc, safec++; docs/safe-c.md)
+#       cosmo: Cosmopolitan cosmocc/cosmoc++ (APE binaries; -mclang uses this clang; docs/cosmo.md)
 #   elide-toolchain doctor [--sanitizers]
 #   elide-toolchain check-cf [--require shstk|ibt|bti|pac]... FILE...
 #       exit 0 iff every ELF FILE's GNU property note has every required control-flow feature
@@ -343,14 +344,14 @@ fetch() { # URL OUT
 }
 
 cmd_addon() {
-  [ "${1:-}" = install ] || die "usage: elide-toolchain addon install sanitizer-SAN|safe-c [--from FILE|URL] [--no-verify]"
+  [ "${1:-}" = install ] || die "usage: elide-toolchain addon install sanitizer-SAN|safe-c|cosmo [--from FILE|URL] [--no-verify]"
   shift
-  [ $# -ge 1 ] || die "addon install: name the add-on (sanitizer-asan, sanitizer-tsan, sanitizer-msan, sanitizer-cfi, safe-c)"
+  [ $# -ge 1 ] || die "addon install: name the add-on (sanitizer-asan, sanitizer-tsan, sanitizer-msan, sanitizer-cfi, safe-c, cosmo)"
   case $1 in
     sanitizer-asan|sanitizer-tsan|sanitizer-msan|sanitizer-cfi)
       s=${1#sanitizer-}
       has_target x86_64-unknown-linux-gnu || die "sanitizer add-ons are published for linux-amd64 bundles only" ;;
-    safe-c) s=safe-c ;;   # every bundle platform
+    safe-c|cosmo) s=$1 ;;   # every bundle platform
     *) die "unknown add-on: $1" ;;
   esac
   shift
@@ -364,9 +365,9 @@ cmd_addon() {
     esac
   done
   ver=$(cat "$ROOT/share/elide-toolchain/VERSION")
-  if [ "$s" = safe-c ]; then
-    asset="elide-toolchain-$ver-$(host_os_arch)-safe-c.tar.xz"
-    metarel=share/safe-c/safe-c.addon.json
+  if [ "$s" = safe-c ] || [ "$s" = cosmo ]; then
+    asset="elide-toolchain-$ver-$(host_os_arch)-$s.tar.xz"
+    metarel=share/$s/$s.addon.json
   else
     asset=$(addon_asset "$s")
     metarel=share/elide-toolchain/sanitizers/$s.addon.json
@@ -397,6 +398,11 @@ cmd_addon() {
   if [ "$s" = safe-c ]; then
     [ -x "$ROOT/libexec/safe-c/bin/clang" ] || die "$asset did not install libexec/safe-c/bin/clang"
     echo "installed safe-c add-on into $ROOT (bin/safecc, bin/safec++, bin/<triple>-safecc, bin/<triple>-safec++)"
+    return 0
+  fi
+  if [ "$s" = cosmo ]; then
+    [ -x "$ROOT/libexec/cosmocc/bin/cosmocc" ] || die "$asset did not install libexec/cosmocc/bin/cosmocc"
+    echo "installed cosmo add-on into $ROOT (bin/cosmocc, bin/cosmoc++)"
     return 0
   fi
   [ "$(addon_state x86_64-unknown-linux-gnu "$s")" = installed ] \

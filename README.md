@@ -105,6 +105,7 @@ pinned) and registers a cc toolchain per triple. See [Bazel](docs/bazel.md).
 | ASan, TSan, MSan and sanitizer add-ons | [Sanitizer support and limits](docs/reference.md#sanitizers) |
 | CET/BTI markers, the CFI add-on, `check-cf` | [Control-flow hardening](docs/reference.md#control-flow-hardening) |
 | Safe C / Safe C++ memory-safety checking (`safecc`, `safec++` add-on) | [Safe C add-on](docs/safe-c.md) |
+| Cosmopolitan APE binaries (`cosmocc -mclang` with this clang) | [Cosmo add-on](docs/cosmo.md) |
 | ThinLTO, profile-guided optimization, BOLT, Propeller | [Optimization reference](docs/reference.md#profile-guided-layout-deduplication-and-memory-hints) |
 | Compiler and linker flags | [Flags reference](docs/reference.md#flags) |
 | Moving from musl-toolchain | [Migration guide](docs/reference.md#migrating-from-musl-toolchain) |

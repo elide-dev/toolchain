@@ -32,10 +32,16 @@ jobs:
     needs: [changes, unit]
     if: needs.changes.outputs.safe_c == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     uses: ./.github/workflows/job.safe-c.yml
+  cosmo:
+    needs: [changes, unit]
+    # Only its own inputs: the add-on repackages pinned upstream binaries and is verified over the
+    # pinned released bundle. Releases build it and block publication on it.
+    if: needs.changes.outputs.cosmo == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    uses: ./.github/workflows/job.cosmo.yml
   gate:
     name: Gate
     if: always()
-    needs: [changes, unit, bazel, safe-c, build, e2e]
+    needs: [changes, unit, bazel, safe-c, cosmo, build, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -45,6 +51,7 @@ jobs:
           FULL: ${{ needs.changes.outputs.full }}
           BAZEL: ${{ needs.changes.outputs.bazel }}
           SAFE_C_WANTED: ${{ needs.changes.outputs.safe_c }}
+          COSMO_WANTED: ${{ needs.changes.outputs.cosmo }}
           REVIEW_REQUIRED: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: |
           # The Bazel job may be skipped only when the classifier did not select it.
@@ -53,6 +60,9 @@ jobs:
           # So may the Safe C add-on job (a fork or Dependabot PR that selects it fails here, as for the native build).
           jq -e --arg want "$SAFE_C_WANTED" '."safe-c".result == "success" or
             ($want == "false" and ."safe-c".result == "skipped")' <<< "$RESULTS"
+          # And the cosmo add-on job.
+          jq -e --arg want "$COSMO_WANTED" '.cosmo.result == "success" or
+            ($want == "false" and .cosmo.result == "skipped")' <<< "$RESULTS"
           if [ "$FULL" = false ]; then
             jq -e '.changes.result == "success" and .unit.result == "success" and
               ([.build, .e2e] | all(.result == "skipped"))' <<< "$RESULTS"
@@ -60,5 +70,5 @@ jobs:
             echo '::error::Native validation requires a maintainer-reviewed branch and push; fork code and automated dependency proposals cannot allocate the persistent runner pool.'
             exit 1
           else
-            jq -e 'del(.bazel, ."safe-c") | all(.[]; .result == "success")' <<< "$RESULTS"
+            jq -e 'del(.bazel, ."safe-c", .cosmo) | all(.[]; .result == "success")' <<< "$RESULTS"
           fi

@@ -1,0 +1,30 @@
+#!/bin/sh
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# libexec/cosmocc/libexec/clang — the clang `cosmocc -mclang` runs (docs/cosmo.md).
+#
+# Upstream cosmocc ships its own clang build here; the cosmo add-on replaces it with this wrapper so
+# Cosmopolitan code compiles with exactly the bundle's clang:
+#
+#   libexec/cosmocc/libexec/clang ARGS = <bundle>/bin/clang --no-default-config ARGS
+#
+# --no-default-config keeps every clang config file out (the bundle's <triple>.cfg, clang.cfg,
+# user and system config directories): cosmocc passes its own target, sysroot and flags. The bundle
+# is found relative to this file's physical location, so it stays relocatable.
+set -eu
+
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname -- "$self")/$link ;;
+  esac
+done
+root=$(CDPATH='' cd -- "$(dirname -- "$self")/../../.." && pwd -P)
+clang=$root/bin/clang
+if [ ! -x "$clang" ]; then
+  echo "cosmocc: no clang at $clang (the cosmo add-on must be extracted over its elide-toolchain bundle)" >&2
+  exit 2
+fi
+exec "$clang" --no-default-config "$@"

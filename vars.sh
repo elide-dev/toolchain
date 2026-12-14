@@ -48,3 +48,6 @@ REQUIRE_CONTAINER_CHECKS=${REQUIRE_CONTAINER_CHECKS:-no}
 # Safe C / Safe C++ add-on (stage 65, docs/safe-c.md): needs the safe-c submodule checked out
 # (update = none). CI builds it in its own job (job.safe-c.yml).
 BUILD_SAFE_C=${BUILD_SAFE_C:-no}
+# Cosmopolitan add-on (stage 66, docs/cosmo.md): repackages the pinned cosmocc; no compiler build.
+# CI builds it in its own job (job.cosmo.yml).
+BUILD_COSMO=${BUILD_COSMO:-no}
