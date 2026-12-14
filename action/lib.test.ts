@@ -97,12 +97,14 @@ describe("sanitizer add-ons", () => {
   test("only asan/tsan/msan/cfi on linux have add-ons", () => {
     expect(addonAssetName("2026.10.0", linux, "ubsan")).toBeNull();
     expect(addonAssetName("2026.10.0", linux, "lsan")).toBeNull();
+    expect(addonAssetName("2026.10.0", linux, "safestack")).toBeNull();
     expect(addonAssetName("2026.10.0", mac, "asan")).toBeNull();
   });
   test("parses the input", () => {
     expect(parseSanitizer("", "")).toBeNull();
     expect(parseSanitizer(" MSan ", "x86_64-unknown-linux-gnu")).toBe("msan");
     expect(() => parseSanitizer("kcfi", "x86_64-unknown-linux-gnu")).toThrow(/Invalid sanitizer/);
+    expect(parseSanitizer("SafeStack", "x86_64-unknown-linux-gnu")).toBe("safestack");
     expect(parseSanitizer("CFI", "x86_64-unknown-linux-gnu")).toBe("cfi");
     expect(parseSanitizer("cfi", "x86_64-unknown-linux-musl")).toBe("cfi");
     expect(() => parseSanitizer("cfi", "aarch64-unknown-linux-gnu")).toThrow(/x86_64 Linux targets only/);

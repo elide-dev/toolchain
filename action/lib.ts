@@ -42,9 +42,10 @@ export function assetName(version: string, p: Platform): string {
 
 /**
  * Sanitizers the `sanitizer` input accepts (helper: `elide-toolchain env --sanitizer`). `cfi` is
- * Clang CFI: no runtime, an add-on for x86_64 Linux (spec 2026-12-11 §4.4).
+ * Clang CFI: no runtime, an add-on for x86_64 Linux (spec 2026-12-11 §4.4). `safestack` is a
+ * runtime in the main bundle for Linux gnu targets, with no add-on (issue #77).
  */
-export const SANITIZERS = ["asan", "tsan", "msan", "ubsan", "lsan", "hwasan", "cfi"] as const;
+export const SANITIZERS = ["asan", "tsan", "msan", "ubsan", "lsan", "hwasan", "safestack", "cfi"] as const;
 export type Sanitizer = (typeof SANITIZERS)[number];
 
 /** Sanitizers that ship as a per-sanitizer add-on archive (Linux only; spec 2026-10-05 §4.2). */
