@@ -1,0 +1,5 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# Implementation of the toolchain extension; load only through //:extensions.bzl.
+
+exports_files(glob(["*.bzl"]))

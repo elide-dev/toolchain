@@ -92,6 +92,11 @@ mise provides `PATH`; select a target with:
 eval "$(elide-toolchain env --target x86_64-unknown-linux-gnu)"
 ```
 
+### Bazel
+
+The `elide_toolchain` module in [`bzl/`](bzl) downloads the host's bundle (SHA-256
+pinned) and registers a cc toolchain per triple. See [Bazel](docs/bazel.md).
+
 ## Integrate with your build
 
 | Task | Where to start |

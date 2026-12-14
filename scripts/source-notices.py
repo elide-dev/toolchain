@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LICENSE = 'SPDX-License-Identifier: Apache-2.0 OR MIT'
 COPYRIGHT = 'Copyright the Elide Toolchain contributors.'
 CODE = {'.c', '.h', '.cc', '.cpp', '.hpp', '.rs', '.ts', '.mjs'}
-HASH = {'.sh', '.py', '.cmake'}
+HASH = {'.sh', '.py', '.cmake', '.bzl', '.bazel'}
 
 
 def comment_for(name):

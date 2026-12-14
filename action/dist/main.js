@@ -22020,7 +22020,7 @@ function normalizeVersion(v) {
 function assetName(version, p) {
   return `${TOOL_NAME}-${version}-${p.os}-${p.arch}.tar.xz`;
 }
-var SANITIZERS = ["asan", "tsan", "msan", "ubsan", "lsan", "hwasan", "cfi"];
+var SANITIZERS = ["asan", "tsan", "msan", "ubsan", "lsan", "hwasan", "safestack", "cfi"];
 var ADDON_SANITIZERS = ["asan", "tsan", "msan", "cfi"];
 function parseSanitizer(input, target) {
   const s = input.trim().toLowerCase();

@@ -12,7 +12,7 @@
 #       MODE: lto | propeller-baseline | propeller-use=CC,LD | dedubb-apply=FILE |
 #             memprof-instrument | memprof-use=FILE   (prints ELIDE_{C,CXX,LD,RUST}FLAGS)
 #   elide-toolchain sanitizers [--target TRIPLE]
-#       SAN: asan tsan msan ubsan lsan hwasan, or cfi (Clang CFI; x86_64 Linux, needs its add-on)
+#       SAN: asan tsan msan ubsan lsan hwasan safestack, or cfi (Clang CFI; x86_64 Linux, needs its add-on)
 #   elide-toolchain addon install sanitizer-SAN [--from FILE|URL] [--no-verify]
 #   elide-toolchain doctor [--sanitizers]
 #   elide-toolchain check-cf [--require shstk|ibt|bti|pac]... FILE...
@@ -223,7 +223,8 @@ san_dir() { echo "$ROOT/share/elide-toolchain/sanitizers"; }
 san_flag() {
   case $1 in
     asan) echo address ;; tsan) echo thread ;; msan) echo memory ;; lsan) echo leak ;;
-    hwasan) echo hwaddress ;; ubsan) echo undefined ;; cfi) echo cfi ;; *) return 1 ;;
+    hwasan) echo hwaddress ;; ubsan) echo undefined ;; cfi) echo cfi ;;
+    safestack) echo safe-stack ;; *) return 1 ;;
   esac
 }
 
@@ -253,7 +254,7 @@ replace() { # KEY VALUE: set KEY, dropping an earlier value
 
 sanitizer_env() { # TARGET SAN STATIC RUST_TRIPLE_VAR
   target=$1; s=$2
-  san_flag "$s" >/dev/null || die "unknown sanitizer: $s (expected asan tsan msan ubsan lsan hwasan cfi)"
+  san_flag "$s" >/dev/null || die "unknown sanitizer: $s (expected asan tsan msan ubsan lsan hwasan safestack cfi)"
   if [ ! -f "$(san_dir)/$target-$s.cfg" ]; then
     case $s:$target in
       cfi:*) die "cfi is not supported for $target (the cfi add-on is published for x86_64 Linux, gnu and musl)" ;;
@@ -295,8 +296,9 @@ sanitizer_env() { # TARGET SAN STATIC RUST_TRIPLE_VAR
     replace PKG_CONFIG_SYSROOT_DIR "$sr"
     replace PKG_CONFIG_LIBDIR "$sr/usr/lib/pkgconfig:$sr/usr/share/pkgconfig" ;;
   esac
-  # Rust: ubsan has no rustc counterpart; Rust has no CFI support that matches clang's add-on.
-  case $s in ubsan|cfi) ;; *) add "CARGO_TARGET_${4}_RUSTFLAGS" "-Zsanitizer=$(san_flag "$s") -Zexternal-clangrt" ;; esac
+  # Rust: ubsan has no rustc counterpart; Rust has no CFI support that matches clang's add-on;
+  # SafeStack is not wired to -Zexternal-clangrt here.
+  case $s in ubsan|safestack|cfi) ;; *) add "CARGO_TARGET_${4}_RUSTFLAGS" "-Zsanitizer=$(san_flag "$s") -Zexternal-clangrt" ;; esac
   add ELIDE_SANITIZER "$s"
   [ "$s" != cfi ] || return 0   # no runtime
   for so in "$ROOT"/lib/clang/*/lib/"$target"/libclang_rt."$s".so \
@@ -420,6 +422,8 @@ san_trip_source() {
     tsan) printf '#include <pthread.h>\nint x;static void*f(void*a){(void)a;x++;return 0;}\nint main(void){pthread_t a,b;pthread_create(&a,0,f,0);pthread_create(&b,0,f,0);pthread_join(a,0);pthread_join(b,0);return x==7;}\n' ;;
     msan) printf '#include <stdio.h>\n#include <stdlib.h>\nint main(int c,char**v){(void)v;int*p=malloc(8*sizeof(int));if(p[c])puts("y");free(p);return 0;}\n' ;;
     ubsan) printf '#include <limits.h>\nint main(int c,char**v){(void)v;int x=INT_MAX;x+=c;return x==7;}\n' ;;
+    # safestack: exit 0 only when an address-taken array sits in the unsafe stack's range.
+    safestack) printf '#include <stdint.h>\n#include <sanitizer/safestack_interface.h>\n__attribute__((noinline)) static int p(volatile char*s){char b[64];b[63]=*s;*s=b[63];uintptr_t a=(uintptr_t)(void*)b;return a>=(uintptr_t)__safestack_get_unsafe_stack_bottom()&&a<(uintptr_t)__safestack_get_unsafe_stack_top();}\nint main(void){volatile char s=0;return !p(&s);}\n' ;;
     # cfi: int f(int) called through int (*)(double): the indirect-call check traps (SIGILL).
     cfi) printf '#include <stdio.h>\nint f(int x){return x+1;}\nint main(void){void*volatile p=(void*)f;volatile int r=((int(*)(double))p)(1.0);(void)r;puts("reached");return 0;}\n' ;;
     *) return 1 ;;
@@ -435,7 +439,8 @@ san_report() {
 
 # doctor_sanitizers — for every shipped (target, sanitizer): a clean C++ program builds through the
 # wrapper (with the add-on's libc++ when installed) and runs without a report, and the sanitizer's
-# trip program reports its bug. msan without its add-on and hwasan (kernel-dependent) are skipped.
+# trip program reports its bug. msan without its add-on and hwasan (kernel-dependent) are skipped; safestack reports nothing, so its
+# probe must exit 0 instead.
 doctor_sanitizers() {
   src=0
   for cfg in "$(san_dir)"/*.cfg; do
@@ -468,6 +473,12 @@ doctor_sanitizers() {
       trip_rc=0; "$WORK/trip-$name" >"$WORK/log-$name" 2>&1 || trip_rc=$?
       if [ "$trip_rc" -ne 132 ] || grep -q reached "$WORK/log-$name"; then
         echo "FAIL  $label: the CFI check did not trap (exit $trip_rc)"
+        src=1; continue
+      fi
+    elif [ "$s" = safestack ]; then
+      # No report: the probe exits 0 only when the array really is on the unsafe stack.
+      if ! "$WORK/trip-$name" >"$WORK/log-$name" 2>&1; then
+        echo "FAIL  $label: SafeStack did not move the array to the unsafe stack"
         src=1; continue
       fi
     elif "$WORK/trip-$name" >"$WORK/log-$name" 2>&1 || ! grep -qF "$(san_report "$s")" "$WORK/log-$name"; then

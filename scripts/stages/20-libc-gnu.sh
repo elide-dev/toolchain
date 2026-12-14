@@ -4,7 +4,9 @@
 # Stage 20: glibc at GLIBC_FLOOR, from CentOS 7's prebuilt glibc RPMs (pinned in versions.env;
 # 2.17 does not build with a current GCC or clang). Only libraries, crt objects, linker scripts
 # and glibc's own headers are taken (the UAPI headers stay stage 00's), flattened into /usr/lib
-# like a slibdir=/usr/lib build, with relative symlinks and /usr/lib linker-script paths.
+# like a slibdir=/usr/lib build, with relative symlinks and /usr/lib linker-script paths. The
+# startup objects and *_nonshared.a archives are then rebuilt from the pinned source RPM with
+# control-flow markers (scripts/lib/glibc-crt.sh, issue #78); stage 21 and 30 follow.
 
 stage_applies() { [ "$HOST_OS" = linux ]; }
 
@@ -18,6 +20,7 @@ stage_main() {
   raw="$BUILD_DIR/glibc-rpms"
   staging="$BUILD_DIR/glibc-staging"
   [ -f "$sysroot/usr/include/linux/version.h" ] || die "kernel headers missing in $sysroot; run 00-sources"
+  require_cmd python3 patch md5sum   # glibc_crt_prepare: SRPM extraction, %prep patches, verify.md5
 
   fresh_dir "$raw"
   fresh_dir "$staging"
@@ -31,6 +34,9 @@ stage_main() {
   (cd "$staging" && find . \( -type f -o -type l \) | sed 's#^\./##' | sort) > "$OUT_DIR/glibc-files.txt"
   cp -a "$staging"/. "$sysroot"/
   ensure_loader_link "$sysroot" "$cpu"
+  # Over the RPM's copies just installed (their symbol tables are the reference), with the
+  # stage-1 clang; drops the rebuilt files from glibc-files.txt so the marker scan covers them.
+  build_glibc_crt "$sysroot" "$cpu"
   # After the snapshot, so it is checked as ours, not exempted as a glibc file: rustc's gnu std
   # always passes -lgcc_s; there is no libgcc in this toolchain, so provide both unwinding and the C personality from compiler-rt.
   # GROUP rescans the archives for mutual references even under -nodefaultlibs.

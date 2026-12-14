@@ -21,6 +21,8 @@ class SourceNoticesTest(unittest.TestCase):
         self.assertEqual(notices.comment_for('src/elide-toolchain'), '#')
         self.assertEqual(notices.comment_for('src/elidealloc-shim/core.cc'), '//')
         self.assertEqual(notices.comment_for('action/main.ts'), '//')
+        for name in ('bzl/MODULE.bazel', 'bzl/BUILD.bazel', 'bzl/private/repo.bzl'):
+            self.assertEqual(notices.comment_for(name), '#')
 
 
 if __name__ == '__main__':

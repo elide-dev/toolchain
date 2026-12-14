@@ -6,7 +6,8 @@
 # stage 60 uses to build instrumented components, and the per-sanitizer add-on packaging.
 
 # ---------------------------------------------------------------------------------------------
-# Matrix (§3). Selectable short names: asan tsan msan ubsan lsan hwasan, and cfi (Clang CFI, spec
+# Matrix (§3). Selectable short names: asan tsan msan ubsan lsan hwasan safestack (gnu: a runtime only,
+# no report and no add-on; issue #77), and cfi (Clang CFI, spec
 # docs/superpowers/specs/2026-12-11-control-flow-hardening-design.md §4.4): an add-on with no
 # runtime, for x86_64 gnu and musl.
 
@@ -81,6 +82,7 @@ san_flag() {
   case "$1" in
     asan) echo address ;; tsan) echo thread ;; msan) echo memory ;;
     ubsan) echo undefined ;; lsan) echo leak ;; hwasan) echo hwaddress ;; cfi) echo cfi ;;
+    safestack) echo safe-stack ;;
     *) die "unknown sanitizer: $1" ;;
   esac
 }
@@ -100,6 +102,7 @@ san_report() {
   case "$1" in
     asan) echo heap-buffer-overflow ;; tsan) echo "data race" ;; msan) echo use-of-uninitialized-value ;;
     ubsan) echo "runtime error" ;; lsan) echo "detected memory leaks" ;; hwasan) echo tag-mismatch ;;
+    safestack) return 1 ;;   # a hardening, not a checker: it reports nothing (callers skip it)
     *) die "unknown sanitizer: $1" ;;
   esac
 }
@@ -113,6 +116,7 @@ san_runtimes() {
     lsan) echo "lsan" ;;
     ubsan) echo "ubsan_standalone ubsan_standalone_cxx ubsan_minimal" ;;
     hwasan) echo "hwasan hwasan_cxx hwasan-preinit" ;;
+    safestack) echo "safestack" ;;
     fuzzer) echo "fuzzer fuzzer_no_main fuzzer_interceptors" ;;
     *) die "unknown sanitizer: $1" ;;
   esac
@@ -406,7 +410,7 @@ cfi_archive_typed() {
 # also builds stats, ubsan_loop_detect, lsan on musl, …). Non-sanitizer runtimes are kept.
 prune_sanitizer_runtimes() {
   local rd="$1/lib/clang/$LLVM_MAJOR/lib/$2" keep=" " s r f base all=" "
-  for s in asan tsan msan lsan ubsan hwasan fuzzer; do for r in $(san_runtimes "$s"); do all="$all$r "; done; done
+  for s in asan tsan msan lsan ubsan hwasan safestack fuzzer; do for r in $(san_runtimes "$s"); do all="$all$r "; done; done
   all="$all stats stats_client ubsan_loop_detect hwasan_aliases hwasan_aliases_cxx dd dyndd "
   for s in $(triple_sanitizers "$2"); do for r in $(san_runtimes "$s"); do keep="$keep$r "; done; done
   if triple_has_libfuzzer "$2"; then for r in $(san_runtimes fuzzer); do keep="$keep$r "; done; fi

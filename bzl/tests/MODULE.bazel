@@ -1,0 +1,21 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# Example consumer of the in-repo rules; CI runs `bazel test //...` here (docs/bazel.md).
+module(name = "elide_toolchain_tests")
+
+bazel_dep(name = "elide_toolchain")
+local_path_override(
+    module_name = "elide_toolchain",
+    path = "..",
+)
+
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_cc", version = "0.2.30")
+bazel_dep(name = "rules_shell", version = "0.10.0")
+
+toolchain = use_extension("@elide_toolchain//:extensions.bzl", "toolchain")
+toolchain.bundle(version = "2026.12.2")
+use_repo(toolchain, "elide_toolchain_bundles")
+
+register_toolchains("@elide_toolchain_bundles//:all")

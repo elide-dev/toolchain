@@ -1,0 +1,47 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# glibc 2.17 include search path for x86_64, between the object directory and the source root, as
+# configure chose it ("checking sysdep dirs" plus the add-ons) in the CentOS 7.9 build.log.
+sysdeps/unix/sysv/linux/x86_64/64/nptl
+sysdeps/unix/sysv/linux/x86_64/64
+nptl/sysdeps/unix/sysv/linux/x86_64
+nptl/sysdeps/unix/sysv/linux/x86
+sysdeps/unix/sysv/linux/x86
+rtkaio/sysdeps/unix/sysv/linux/x86_64
+sysdeps/unix/sysv/linux/x86_64
+sysdeps/unix/sysv/linux/wordsize-64
+nptl/sysdeps/unix/sysv/linux
+nptl/sysdeps/pthread
+rtkaio/sysdeps/pthread
+sysdeps/pthread
+rtkaio/sysdeps/unix/sysv/linux
+sysdeps/unix/sysv/linux
+sysdeps/gnu
+sysdeps/unix/inet
+nptl/sysdeps/unix/sysv
+rtkaio/sysdeps/unix/sysv
+sysdeps/unix/sysv
+sysdeps/unix/x86_64
+nptl/sysdeps/unix
+rtkaio/sysdeps/unix
+sysdeps/unix
+sysdeps/posix
+nptl/sysdeps/x86_64/64
+sysdeps/x86_64/64
+sysdeps/x86_64/fpu/multiarch
+sysdeps/x86_64/fpu
+sysdeps/x86/fpu
+sysdeps/x86_64/multiarch
+nptl/sysdeps/x86_64
+sysdeps/x86_64/nptl
+sysdeps/x86_64
+sysdeps/x86
+sysdeps/ieee754/ldbl-96
+sysdeps/ieee754/dbl-64/wordsize-64
+sysdeps/ieee754/dbl-64
+sysdeps/ieee754/flt-32
+sysdeps/wordsize-64
+sysdeps/ieee754
+sysdeps/generic
+nptl
+rtkaio

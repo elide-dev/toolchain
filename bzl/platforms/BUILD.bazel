@@ -1,0 +1,26 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# Target platforms of the bundle triples. A bundle targets only its own OS and architecture.
+
+package(default_visibility = ["//visibility:public"])
+
+[
+    platform(
+        name = "linux_{}_{}".format(cpu, libc),
+        constraint_values = [
+            "@platforms//os:linux",
+            "@platforms//cpu:" + cpu,
+            "//constraints:" + libc,
+        ],
+    )
+    for cpu in ("x86_64", "aarch64")
+    for libc in ("gnu", "musl")
+]
+
+platform(
+    name = "darwin_arm64",
+    constraint_values = [
+        "@platforms//os:macos",
+        "@platforms//cpu:aarch64",
+    ],
+)

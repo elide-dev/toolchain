@@ -105,7 +105,7 @@ assert_eq "$(printf '%s' "$fj" | python3 -c 'import json,sys; d=json.load(sys.st
 G=x86_64-unknown-linux-gnu M=x86_64-unknown-linux-musl
 SD="$B/share/elide-toolchain/sanitizers"
 mkdir -p "$SD" "$B/lib/clang/23/lib/$G"
-for c in $G-asan $G-tsan $G-msan $G-ubsan $M-ubsan; do : > "$SD/$c.cfg"; done
+for c in $G-asan $G-tsan $G-msan $G-ubsan $G-safestack $M-ubsan; do : > "$SD/$c.cfg"; done
 : > "$B/lib/clang/23/lib/$G/libclang_rt.asan.so"
 out="$("$H" env --target $G --sanitizer asan --format json 2>"$T/warn")"
 q() { printf '%s' "$out" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('$1',''))"; }
@@ -131,6 +131,15 @@ assert_fails "$H" env --target $G --sanitizer asan --static
 assert_fails "$H" env --target $G --sanitizer bogus
 assert_fails "$H" env --sanitizer asan
 assert_ok "$H" env --target $M --sanitizer ubsan --static
+# safestack: no add-on, no Rust flags, no shared runtime to preload
+out="$("$H" env --target $G --sanitizer safestack --format json 2>"$T/warn")"
+assert_eq "$(q CC)" "$root/bin/$G-safestack-clang"
+assert_eq "$(q ELIDE_SANITIZER)" "safestack"
+assert_eq "$(q ELIDE_SANITIZER_RUNTIME)" ""
+assert_eq "$(q PKG_CONFIG_SYSROOT_DIR)" "$root/sysroot/$G"
+assert_not_contains "$out" "RUSTFLAGS"
+assert_eq "$(cat "$T/warn")" "" "safestack needs no add-on warning"
+assert_contains "$("$H" sanitizers --target $G)" "safestack n/a"
 out="$("$H" env --target $G --sanitizer ubsan --format json)"
 assert_not_contains "$out" "RUSTFLAGS"
 # add-on installed: farm sysroot for pkg-config; version must match the bundle
@@ -325,6 +334,10 @@ case ${src##*/} in
   trip-*-asan.c) r=heap-buffer-overflow ;; trip-*-tsan.c) r="${FAKE_TSAN:-data race}" ;;
   trip-*-ubsan.c) r="runtime error" ;; *) r="" ;;
 esac
+case ${src##*/} in trip-*-safestack.c) if [ "${FAKE_SAFESTACK:-}" = off ]; then
+  printf '#!/bin/sh\nexit 1\n' > "$out"; else printf '#!/bin/sh\nexit 0\n' > "$out"; fi
+  chmod +x "$out"; exit 0 ;;
+esac
 case ${src##*/} in trip-*-cfi.c)
   if [ "${FAKE_CFI:-}" = trap ]; then printf '#!/bin/sh\nkill -ILL $$\n' > "$out"; else printf '#!/bin/sh\necho reached\n' > "$out"; fi
   chmod +x "$out"; exit 0 ;;
@@ -337,7 +350,7 @@ for t in $G $M; do
   : > "$D/bin/$t.cfg"
   for d in clang clang++; do ln -s fakecc "$D/bin/$t-$d"; done
 done
-for c in $G-asan $G-tsan $G-msan $G-hwasan $M-ubsan $M-cfi; do
+for c in $G-asan $G-tsan $G-msan $G-hwasan $G-safestack $M-ubsan $M-cfi; do
   : > "$DS/$c.cfg"; for d in clang clang++; do ln -s fakecc "$D/bin/$c-$d"; done
 done
 doc="$("$D/bin/elide-toolchain" doctor --sanitizers)"; rc=$?
@@ -347,6 +360,7 @@ assert_contains "$doc" "ok    $G tsan"
 assert_contains "$doc" "ok    $M ubsan"
 assert_contains "$doc" "skip  $G msan: needs its add-on"
 assert_contains "$doc" "skip  $G hwasan"
+assert_contains "$doc" "ok    $G safestack"
 assert_contains "$doc" "skip  $M cfi: needs its add-on"
 # with the cfi add-on, the trip program must die with SIGILL before printing "reached"
 : > "$DS/$M-cfi.addon.cfg"; printf '{"sanitizer": "cfi", "version": "2026.10.0"}\n' > "$DS/cfi.addon.json"
@@ -361,6 +375,9 @@ assert_not_contains "$("$D/bin/elide-toolchain" doctor)" "asan"
 doc="$(FAKE_TSAN=nothing "$D/bin/elide-toolchain" doctor --sanitizers)"; rc=$?
 assert_eq "$rc" "1" "a sanitizer that does not report fails doctor"
 assert_contains "$doc" "FAIL  $G tsan: no 'data race' report"
+doc="$(FAKE_SAFESTACK=off "$D/bin/elide-toolchain" doctor --sanitizers)"; rc=$?
+assert_eq "$rc" "1" "a safestack probe off the unsafe stack fails doctor"
+assert_contains "$doc" "FAIL  $G safestack: SafeStack did not move"
 assert_fails "$D/bin/elide-toolchain" doctor --bogus
 
 rm -rf "$T"

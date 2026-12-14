@@ -31,6 +31,18 @@ assert_not_contains "$glist" "usr/lib/libcrypto.a" "glibc-files.txt omits compon
 assert_not_contains "$glist" "usr/lib/libzstd.a" "glibc-files.txt omits component libzstd.a"
 assert_eq "$(cat "$s/usr/lib/libgcc_s.so" 2>/dev/null)" "GROUP(-lunwind -lclang_rt.builtins)" "libgcc_s.so provides libunwind and compiler-rt builtins"
 assert_not_contains "$(cat "$OUT_DIR/glibc-files.txt")" "usr/lib/libgcc_s.so" "libgcc_s.so is not exempted as a glibc file"
+# Issue #78: the startup objects are rebuilt with the control-flow note and are no longer exempt.
+# shellcheck source=scripts/verify/hardening.sh
+source "$ROOT_DIR/scripts/verify/hardening.sh"
+assert_file "$OUT_DIR/glibc-crt-symbols.txt"
+for f in $(glibc_crt_files "$cpu"); do
+  assert_fails grep -qxF "usr/lib/$f" "$OUT_DIR/glibc-files.txt"
+  case "$f" in
+    *.o) assert_ok cf_note_ok "$cpu" "$("$STAGE1_DIR/bin/llvm-readelf" -n "$s/usr/lib/$f")" ;;
+  esac
+done
+assert_eq "$(glibc_crt_symtab_files "$STAGE1_DIR/bin/llvm-readelf" "$s/usr/lib" "$cpu")" \
+  "$(cat "$OUT_DIR/glibc-crt-symbols.txt")" "rebuilt startup objects keep the RPM symbol tables"
 tmp="$(mktemp -d)"
 echo 'int main(void){return 0;}' > "$tmp/t.c"
 assert_ok gcc --sysroot="$s" "$tmp/t.c" -o "$tmp/t"

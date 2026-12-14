@@ -1,0 +1,177 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# Hello-world C and C++ for every triple of the host's bundle, a ThinLTO link, and the
+# control-flow marker check (check.sh).
+
+load("@elide_toolchain_bundles//:version.bzl", "TRIPLES", "VERSION")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load(":defs.bzl", "for_platform")
+load(":lto_test.bzl", "link_args_test", "thin_lto_link_test")
+
+# The control-flow note is required of a gnu executable when the bundle's own Scrt1.o carries
+# it (marked startup objects, #78): check.sh reads that file, so the gate follows the bundle,
+# not a version number. musl libc and its startup objects are unmarked by design
+# (docs/reference.md, Control-flow hardening), so musl executables are reported, not required.
+CF_REFERENCE = {
+    triple: "@elide_toolchain_bundles//:sysroot/{}/usr/lib/Scrt1.o".format(triple)
+    for triple in TRIPLES
+    if triple.endswith("-linux-gnu")
+}
+
+PLATFORM = {
+    "aarch64-unknown-linux-gnu": "linux_aarch64_gnu",
+    "aarch64-unknown-linux-musl": "linux_aarch64_musl",
+    "arm64-apple-darwin": "darwin_arm64",
+    "x86_64-unknown-linux-gnu": "linux_x86_64_gnu",
+    "x86_64-unknown-linux-musl": "linux_x86_64_musl",
+}
+
+# The flag a consumer who wants the marker compiles with: the cfg adds none to user code.
+config_setting(
+    name = "linux_x86_64",
+    constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
+)
+
+config_setting(
+    name = "linux_aarch64",
+    constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"],
+)
+
+CF_FLAG = select({
+    ":linux_x86_64": ["-fcf-protection=full"],
+    ":linux_aarch64": ["-mbranch-protection=standard"],
+    "//conditions:default": [],
+})
+
+cc_binary(
+    name = "hello_c",
+    srcs = ["hello.c"],
+    copts = CF_FLAG,
+)
+
+cc_binary(
+    name = "hello_cc",
+    srcs = ["hello.cc"],
+    copts = CF_FLAG,
+)
+
+# Linux: Bazel's distributed ThinLTO (the thin_lto feature). darwin: in-process ThinLTO through
+# copts and linkopts. The toolchain cannot define thin_lto there: Bazel turns that feature into
+# an index-only link, and ld64.lld has none (docs/bazel.md).
+DARWIN_LTO = select({
+    "@platforms//os:macos": ["-flto=thin"],
+    "//conditions:default": [],
+})
+
+cc_binary(
+    name = "hello_cc_thin_lto",
+    srcs = ["hello.cc"],
+    copts = CF_FLAG + DARWIN_LTO,
+    features = ["thin_lto"],
+    linkopts = DARWIN_LTO,
+)
+
+# Distributed ThinLTO (Linux): -flto=thin on the index-only link, not on the final native link.
+thin_lto_link_test(
+    name = "thin_lto_link_test",
+    target_compatible_with = ["@platforms//os:linux"],
+    target_under_test = ":hello_cc_thin_lto",
+)
+
+# Proves check.sh reads a note that is there: an object compiled with the control-flow flag.
+cc_library(
+    name = "cf_probe",
+    srcs = ["probe.c"],
+    copts = CF_FLAG,
+)
+
+# Proves the thin_lto feature reaches compiles: the object is LLVM bitcode.
+cc_library(
+    name = "lto_probe",
+    srcs = ["probe.c"],
+    copts = DARWIN_LTO,
+    features = ["thin_lto"],
+)
+
+[
+    filegroup(
+        name = name + "_obj",
+        srcs = [":" + name],
+        output_group = "compilation_outputs",
+    )
+    for name in ("cf_probe", "lto_probe")
+]
+
+# The host platform has no libc constraint: it resolves to the gnu toolchain (or darwin).
+# A cc_test links its deps as shared libraries.
+cc_library(
+    name = "greeting",
+    srcs = ["greeting.cc"],
+    hdrs = ["greeting.h"],
+)
+
+cc_test(
+    name = "host_default_test",
+    srcs = ["greeting_test.cc"],
+    deps = [":greeting"],
+)
+
+# The test binary finds libgreeting at run time: an rpath relative to the binary, and on macOS
+# an @rpath install name for the dylib (ld64 otherwise records its bazel-out path).
+link_args_test(
+    name = "linux_rpath_test",
+    target_compatible_with = ["@platforms//os:linux"],
+    target_under_test = ":host_default_test",
+    want = ["$ORIGIN/_solib_"],
+)
+
+link_args_test(
+    name = "darwin_rpath_test",
+    target_compatible_with = ["@platforms//os:macos"],
+    target_under_test = ":host_default_test",
+    want = ["@loader_path/_solib_", "-headerpad_max_install_names"],
+)
+
+link_args_test(
+    name = "darwin_install_name_test",
+    target_compatible_with = ["@platforms//os:macos"],
+    target_under_test = ":greeting",
+    want = ["-install_name", "@rpath/liblibgreeting.so", "-headerpad_max_install_names"],
+)
+
+[
+    for_platform(
+        name = triple + "-" + target,
+        srcs = [":" + target],
+        platform = "@elide_toolchain//platforms:" + PLATFORM[triple],
+    )
+    for triple in TRIPLES
+    for target in ("hello_c", "hello_cc", "hello_cc_thin_lto", "cf_probe_obj", "lto_probe_obj")
+]
+
+[
+    sh_test(
+        name = triple + "_test",
+        srcs = ["check.sh"],
+        args = [
+            triple,
+            VERSION,
+            "$(rootpath {})".format(CF_REFERENCE[triple]) if triple in CF_REFERENCE else "-",
+            "$(rootpath @elide_toolchain_bundles//:bin/llvm-readelf)",
+            "$(rootpaths :{}-cf_probe_obj)".format(triple),
+            "$(rootpaths :{}-lto_probe_obj)".format(triple),
+            "$(rootpaths :{}-hello_c)".format(triple),
+            "$(rootpaths :{}-hello_cc)".format(triple),
+            "$(rootpaths :{}-hello_cc_thin_lto)".format(triple),
+        ],
+        data = [
+            "cf_note.sh",
+            "@elide_toolchain_bundles//:bin/llvm-readelf",
+            "@elide_toolchain_bundles//:bin/llvm-readobj",
+        ] + ([CF_REFERENCE[triple]] if triple in CF_REFERENCE else []) + [":{}-{}".format(triple, t) for t in ("cf_probe_obj", "lto_probe_obj", "hello_c", "hello_cc", "hello_cc_thin_lto")],
+    )
+    for triple in TRIPLES
+]

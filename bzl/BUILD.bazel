@@ -1,0 +1,5 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# Bazel rules for the Elide toolchain: see docs/bazel.md.
+
+exports_files(["extensions.bzl"])

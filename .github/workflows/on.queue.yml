@@ -26,10 +26,16 @@ jobs:
     uses: ./.github/workflows/job.action-e2e.yml
     with:
       sanitizer-addons: true
+  bazel:
+    needs: changes
+    if: needs.changes.outputs.bazel == 'true'
+    uses: ./.github/workflows/job.bazel-rules.yml
+    with:
+      self-hosted: true
   gate:
     name: Gate
     if: always()
-    needs: [changes, unit, build, e2e]
+    needs: [changes, unit, bazel, build, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -37,8 +43,12 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
           FULL: ${{ needs.changes.outputs.full }}
+          BAZEL: ${{ needs.changes.outputs.bazel }}
           REVIEW_REQUIRED: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: |
+          # The Bazel job may be skipped only when the classifier did not select it.
+          jq -e --arg bazel "$BAZEL" '.bazel.result == "success" or
+            ($bazel == "false" and .bazel.result == "skipped")' <<< "$RESULTS"
           if [ "$FULL" = false ]; then
             jq -e '.changes.result == "success" and .unit.result == "success" and
               ([.build, .e2e] | all(.result == "skipped"))' <<< "$RESULTS"
@@ -46,5 +56,5 @@ jobs:
             echo '::error::Native validation requires a maintainer-reviewed branch and push; fork code and automated dependency proposals cannot allocate the persistent runner pool.'
             exit 1
           else
-            jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
+            jq -e 'del(.bazel) | all(.[]; .result == "success")' <<< "$RESULTS"
           fi

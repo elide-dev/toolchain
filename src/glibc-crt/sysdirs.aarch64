@@ -1,0 +1,31 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# glibc 2.17 include search path for aarch64, between the object directory and the source root, as
+# configure chose it ("checking sysdep dirs" plus the add-ons) in the CentOS 7.9 build.log.
+sysdeps/unix/sysv/linux/aarch64/nptl
+sysdeps/unix/sysv/linux/aarch64
+sysdeps/unix/sysv/linux/generic
+sysdeps/unix/sysv/linux/wordsize-64
+nptl/sysdeps/unix/sysv/linux
+nptl/sysdeps/pthread
+sysdeps/pthread
+sysdeps/unix/sysv/linux
+sysdeps/gnu
+sysdeps/unix/inet
+nptl/sysdeps/unix/sysv
+sysdeps/unix/sysv
+nptl/sysdeps/unix
+sysdeps/unix
+sysdeps/posix
+sysdeps/aarch64/fpu
+sysdeps/aarch64/nptl
+sysdeps/aarch64
+sysdeps/wordsize-64
+sysdeps/ieee754/ldbl-128
+sysdeps/ieee754/dbl-64/wordsize-64
+sysdeps/ieee754/dbl-64
+sysdeps/ieee754/flt-32
+sysdeps/aarch64/soft-fp
+sysdeps/ieee754
+sysdeps/generic
+nptl
