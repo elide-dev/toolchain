@@ -118,19 +118,22 @@ check_doctor_sanitizers() {
 # in for the trip: (a) <T>-clang -fsanitize=safe-stack builds the fixture and it exits 0 (the
 # array lives on the unsafe stack); (b) canary: the same source built without the flag exits 1 and
 # prints "safestack: not applied", proving (a) exercised the runtime; (c) the safe-stack executable
-# keeps the CPU's control-flow note (linking the runtime must not clear CET/BTI).
+# keeps the CPU's control-flow note (linking the runtime must not clear CET/BTI). The cfg adds no
+# control-flow flag for consumers' code, so both builds pass hardening_flags as a consumer who
+# wants the marker would; (c) then tests what the runtime link does to it.
 check_safestack() {
-  local root="$1" t="$2" label="${3:-main}" tmp rc out name
+  local root="$1" t="$2" label="${3:-main}" tmp rc out name hf=()
   name="safestack $t ($label)"
+  read -r -a hf <<< "$(hardening_flags "$t")"
   tmp="$(mktemp -d)"
-  if ! "$root/bin/$t-clang" -g -fsanitize=safe-stack "$SAN_FIXTURES/safestack.c" -o "$tmp/on" 2>"$tmp/err"; then
+  if ! "$root/bin/$t-clang" "${hf[@]}" -g -fsanitize=safe-stack "$SAN_FIXTURES/safestack.c" -o "$tmp/on" 2>"$tmp/err"; then
     fail "$name" "build: $(head -3 "$tmp/err" | tr '\n' ' ')"; rm -rf "$tmp"; return
   fi
   rc=0; out="$("$tmp/on" 2>&1)" || rc=$?
   if [ "$rc" -ne 0 ]; then
     fail "$name" "safe-stack build exited $rc: ${out:0:120}"; rm -rf "$tmp"; return
   fi
-  if ! "$root/bin/$t-clang" -g "$SAN_FIXTURES/safestack.c" -o "$tmp/off" 2>"$tmp/err"; then
+  if ! "$root/bin/$t-clang" "${hf[@]}" -g "$SAN_FIXTURES/safestack.c" -o "$tmp/off" 2>"$tmp/err"; then
     fail "$name" "canary build: $(head -3 "$tmp/err" | tr '\n' ' ')"; rm -rf "$tmp"; return
   fi
   rc=0; out="$("$tmp/off" 2>&1)" || rc=$?

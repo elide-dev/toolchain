@@ -339,6 +339,17 @@ assert_contains "$out" "FAIL  cet-report link $G: C -static: unmarked non-glibc"
 assert_contains "$out" "/sysroot/$G/usr/lib/crt1.o"
 assert_contains "$out" "/lib/$G/libc++.a(new.o)"
 assert_not_contains "$out" "printf.o"
+# Many offenders: stage 95 runs under errexit and pipefail; trimming the list to three must not
+# SIGPIPE the producer and end the run instead of recording the failure.
+many=""; for i in $(seq 1 40); do many="$many lib/$G/libx$i.a(o.o)"; done
+# shellcheck disable=SC2016 # expands in the child shell
+out="$(FAKE_STATIC_REPORT="$many" ROOT_DIR="$ROOT_DIR" bash -euo pipefail -c 'source "$ROOT_DIR/scripts/lib/env.sh"
+  pass() { printf "ok    %s\n" "$1"; }; fail() { printf "FAIL  %s: %s\n" "$1" "$2"; }
+  source "$ROOT_DIR/scripts/verify/hardening.sh"; check_cet_report_link "$1" "$2"; echo survived' _ "$L" $G 2>&1)" || true
+assert_contains "$out" "FAIL  cet-report link $G: C -static: unmarked non-glibc"
+assert_contains "$out" "libx1.a(o.o)"
+assert_not_contains "$out" "libx4.a(o.o)" "the first three only"
+assert_contains "$out" "survived"
 # An unmarked startup object fails every =error link and names itself.
 out="$(FAKE_REPORT="sysroot/$G/usr/lib/Scrt1.o" check_cet_report_link "$L" $G)"
 assert_contains "$out" "C PIE: unmarked $L/bin/../sysroot/$G/usr/lib/Scrt1.o"

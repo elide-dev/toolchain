@@ -305,6 +305,41 @@ assert_contains "$(cat "$ROOT_DIR/tests/fixtures/sanitizers/cfi-vcall.cpp")" 'st
   [ "$FAILURES" -eq 0 ]
 ) || _fail "cfi add-on verification tests (see above)"
 
+# --- check_safestack: the fixture builds take the control-flow flag (#77) ----------------------
+(
+  VERIFY_FAILURES=0
+  pass() { printf 'ok    %s\n' "$1"; }
+  fail() { printf 'FAIL  %s: %s\n' "$1" "$2"; VERIFY_FAILURES=$((VERIFY_FAILURES + 1)); }
+  # shellcheck source=scripts/verify/hardening.sh
+  source "$ROOT_DIR/scripts/verify/hardening.sh"
+  # shellcheck source=scripts/verify/sanitizers.sh
+  source "$ROOT_DIR/scripts/verify/sanitizers.sh"
+  S="$T/safestack-root"; mkdir -p "$S/bin"
+  # A fake clang: the output is a script that exits 0 with -fsanitize=safe-stack, else prints the
+  # canary text and exits 1; it carries a CF line only when compiled with -fcf-protection=full.
+  cat > "$S/bin/$G-clang" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$(dirname "$0")/args.log"
+out=""; body='echo "safestack: not applied"; exit 1'; cf=""
+for a; do case "$a" in -fsanitize=safe-stack) body='exit 0' ;; -fcf-protection=full) cf="# CF" ;; esac; done
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+printf '#!/bin/sh\n%s\n%s\n' "$cf" "$body" > "$out"; chmod +x "$out"
+SH
+  # A readelf that reports the x86 property note for outputs carrying the CF line.
+  # shellcheck disable=SC2016 # the fake's own variables
+  printf '#!/bin/sh\nfor a; do f="$a"; done\ngrep -q "^# CF" "$f" && echo "    Properties:    x86 feature: IBT, SHSTK"\nexit 0\n' > "$S/bin/readelf"
+  chmod +x "$S/bin/$G-clang" "$S/bin/readelf"
+  export READELF="$S/bin/readelf"
+  assert_eq "$(check_safestack "$S" $G)" "ok    safestack $G (main)"
+  assert_eq "$(grep -c -- '-fcf-protection=full' "$S/bin/args.log")" "2" "both builds take the CF flag"
+  assert_contains "$(head -1 "$S/bin/args.log")" "-fcf-protection=full -g -fsanitize=safe-stack"
+  # A runtime link that clears the note fails (c).
+  printf '#!/bin/sh\nexit 0\n' > "$S/bin/readelf"
+  assert_contains "$(check_safestack "$S" $G relocated)" \
+    "FAIL  safestack $G (relocated): linking the SafeStack runtime cleared the IBT SHSTK property note"
+  [ "$FAILURES" -eq 0 ]
+) || _fail "check_safestack tests (see above)"
+
 # --- front-ends ----------------------------------------------------------------------------------
 assert_eq "$(render_san_cfg $G msan | xargs)" "-fsanitize=memory -fsanitize-memory-track-origins -fno-omit-frame-pointer"
 assert_eq "$(render_san_cfg $G cfi)" "-fsanitize=cfi

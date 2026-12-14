@@ -20,6 +20,7 @@ stage_main() {
   raw="$BUILD_DIR/glibc-rpms"
   staging="$BUILD_DIR/glibc-staging"
   [ -f "$sysroot/usr/include/linux/version.h" ] || die "kernel headers missing in $sysroot; run 00-sources"
+  require_cmd python3 patch md5sum   # glibc_crt_prepare: SRPM extraction, %prep patches, verify.md5
 
   fresh_dir "$raw"
   fresh_dir "$staging"

@@ -172,5 +172,25 @@ assert_eq "$(glibc_crt_symtab_diff "$exp" "$exp")" ""
 assert_contains "$(glibc_crt_symtab_diff "$exp" "crt1.o _start GLOBAL DEFAULT DEF FUNC")" "-crt1.o main GLOBAL DEFAULT UND NOTYPE"
 assert_contains "$(glibc_crt_symtab_diff "$exp" "$exp
 crt1.o abort GLOBAL DEFAULT UND NOTYPE")" "+crt1.o abort GLOBAL DEFAULT UND NOTYPE"
+# The reference table must hold crt1.o's defined global _start before it is compared: a readelf
+# that failed on both trees would otherwise pass on two empty tables.
+assert_ok glibc_crt_symtab_sane "$exp"
+assert_ok glibc_crt_symtab_sane "crt1.o _start GLOBAL HIDDEN DEF FUNC"
+assert_fails glibc_crt_symtab_sane ""
+assert_fails glibc_crt_symtab_sane "crt1.o -
+crti.o -"
+assert_fails glibc_crt_symtab_sane "crt1.o missing"
+assert_fails glibc_crt_symtab_sane "crt1.o _start GLOBAL DEFAULT UND NOTYPE"
+assert_fails glibc_crt_symtab_sane "Scrt1.o _start GLOBAL DEFAULT DEF FUNC"
+body="$(sed -n '/^build_glibc_crt()/,/^}/p' "$ROOT_DIR/scripts/lib/glibc-crt.sh")"
+# shellcheck disable=SC2016 # literal source text
+assert_contains "$body" 'glibc_crt_symtab_sane "$want" || die'
+# shellcheck disable=SC2016 # literal source text
+assert_contains "$body" 'srpm="$(fetch_glibc_srpm)" || die'
+# glibc_crt_prepare: an SRPM that does not extract is fatal, with a message.
+printf 'not an rpm' > "$T/bogus.src.rpm"
+out="$( (glibc_crt_prepare "$T/bogus.src.rpm" "$T/prep") 2>&1)"; rc=$?
+assert_eq "$rc" "1" "a bad SRPM is fatal"
+assert_contains "$out" "ERROR: cannot extract the glibc SRPM $T/bogus.src.rpm"
 
 finish

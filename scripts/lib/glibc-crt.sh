@@ -147,6 +147,12 @@ glibc_crt_symtab_files() {
   done
 }
 
+# glibc_crt_symtab_sane TABLE — status 0 when the normalised TABLE (glibc_crt_symtab_files) has
+# crt1.o's _start as a defined global function: the reference table was actually read.
+glibc_crt_symtab_sane() {
+  grep -qE '^crt1\.o _start GLOBAL [A-Z]+ DEF FUNC$' <<< "$1"
+}
+
 # glibc_crt_symtab_diff EXPECTED ACTUAL — unified-diff lines (-expected/+actual) where the two
 # normalised tables differ; nothing when they match.
 glibc_crt_symtab_diff() {
@@ -167,14 +173,14 @@ fetch_glibc_srpm() {
 glibc_crt_prepare() {
   local srpm="$1" work="$2" spec tree p
   mkdir -p "$work/srpm" "$work/src"
-  python3 -I "$ROOT_DIR/scripts/rpm-extract.py" "$srpm" "$work/srpm"
+  python3 -I "$ROOT_DIR/scripts/rpm-extract.py" "$srpm" "$work/srpm" || die "cannot extract the glibc SRPM $srpm"
   spec="$work/srpm/glibc.spec"
   [ -f "$spec" ] || die "no glibc.spec in $srpm"
   tree="$(sed -n 's/^%define glibcsrcdir //p' "$spec")"
   [ -n "$tree" ] && [ -f "$work/srpm/$tree.tar.gz" ] && [ -f "$work/srpm/$tree-releng.tar.gz" ] \
     || die "unexpected glibc SRPM layout (glibcsrcdir '$tree')"
-  tar -C "$work/src" -xzf "$work/srpm/$tree.tar.gz"
-  tar -C "$work/src" -xzf "$work/srpm/$tree-releng.tar.gz"
+  tar -C "$work/src" -xzf "$work/srpm/$tree.tar.gz" || die "cannot unpack $tree.tar.gz from the glibc SRPM"
+  tar -C "$work/src" -xzf "$work/srpm/$tree-releng.tar.gz" || die "cannot unpack $tree-releng.tar.gz from the glibc SRPM"
   glibc_srpm_patches "$spec" > "$work/patches.txt" || die "cannot read the %prep patch order of $spec"
   while IFS= read -r p; do
     patch -d "$work/src/$tree" -p1 -s --fuzz=0 -N -i "$work/srpm/$p" >/dev/null \
@@ -207,11 +213,12 @@ glibc_crt_compile() {
 # rebuilt file defines and requires exactly the RPM's global symbols; the RPM's table is kept in
 # $OUT_DIR/glibc-crt-symbols.txt for check_glibc_crt_symbols. The files leave glibc-files.txt.
 build_glibc_crt() {
-  local sysroot="$1" cpu="$2" s="$STAGE1_DIR/bin" work src obj rd line out ins a f want got delta
+  local sysroot="$1" cpu="$2" s="$STAGE1_DIR/bin" work srpm src obj rd line out ins a f want got delta
   [ -x "$s/clang" ] || die "stage-1 clang missing; run 10-llvm-stage1"
   work="$BUILD_DIR/glibc-crt"
   fresh_dir "$work"
-  src="$(glibc_crt_prepare "$(fetch_glibc_srpm)" "$work")"
+  srpm="$(fetch_glibc_srpm)" || die "glibc-crt: cannot fetch the pinned glibc SRPM"
+  src="$(glibc_crt_prepare "$srpm" "$work")" || die "glibc-crt: cannot prepare the glibc sources"
   obj="$work/obj"
   mkdir -p "$obj"
   cp "$GLIBC_CRT_DIR/config.h" "$GLIBC_CRT_DIR/libc-modules.h" "$GLIBC_CRT_DIR/abi-tag.h" "$obj/"
@@ -231,6 +238,8 @@ build_glibc_crt() {
     (cd "$obj" && "$s/llvm-ar" rcD "$a" $(glibc_crt_members "$cpu" "$a")) || die "glibc-crt: archiving $a failed"
   done
   want="$(glibc_crt_symtab_files "$s/llvm-readelf" "$sysroot/usr/lib" "$cpu")"
+  # A readelf that failed on both trees would make the comparison pass on two empty tables.
+  glibc_crt_symtab_sane "$want" || die "glibc-crt: the RPM's crt1.o symbol table lacks a defined global _start (readelf failed?)"
   got="$(glibc_crt_symtab_files "$s/llvm-readelf" "$obj" "$cpu")"
   delta="$(glibc_crt_symtab_diff "$want" "$got")"
   if [ -n "$delta" ]; then

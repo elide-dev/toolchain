@@ -258,7 +258,8 @@ cf_report_offenders() {
 # cf_link_problem ERRFILE — why a link failed: the unmarked inputs lld reported, else its first lines.
 cf_link_problem() {
   local named
-  named="$(cf_report_inputs < "$1" | head -3 | paste -sd ' ' -)"
+  named="$(cf_report_inputs < "$1")"   # whole list first: no SIGPIPE under pipefail
+  named="$(sed -n '1,3p' <<< "$named" | paste -sd ' ' -)"
   if [ -n "$named" ]; then printf 'unmarked %s\n' "$named"; else head -2 "$1" | paste -sd ' ' -; fi
 }
 
@@ -296,7 +297,10 @@ check_cet_report_link() {
       -Wl,-z,"$opt"=warning -o "$tmp/static-c" 2>"$tmp/err"; then
     probs+=("C -static: $(head -2 "$tmp/err" | paste -sd ' ' -)")
   else
-    off="$(cf_report_inputs < "$tmp/err" | cf_report_offenders "$root" "$t" "$list" | head -3 | paste -sd ' ' -)"
+    # Collect the whole list, then trim: `| head -3` in the pipeline could SIGPIPE the producer and
+    # abort stage 95 (errexit + pipefail) instead of recording the failure.
+    off="$(cf_report_inputs < "$tmp/err" | cf_report_offenders "$root" "$t" "$list")"
+    off="$(sed -n '1,3p' <<< "$off" | paste -sd ' ' -)"
     if [ -n "$off" ]; then probs+=("C -static: unmarked non-glibc $off"); fi
     if [ "$("$tmp/static-c")" != "$msg" ]; then probs+=("C -static did not run"); fi
   fi
