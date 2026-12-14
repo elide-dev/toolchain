@@ -121,9 +121,11 @@ triple of the host bundle and runs `check.sh`, which:
 - checks that an object compiled with `-fcf-protection=full` (x86_64) or
   `-mbranch-protection=standard` (aarch64) carries the note, so the next check cannot pass
   vacuously;
-- reads each Linux binary's note with `llvm-readelf -n`. A missing note fails the gnu test for
-  bundles newer than 2026.12.2, which carry marked startup objects. Earlier gnu bundles and
-  musl are reported, not required: musl libc and its startup objects are unmarked.
+- reads each Linux binary's note with `llvm-readelf -n`. The binaries are compiled with that
+  flag, as a consumer who wants the marker would (the bundle adds none to user code). A missing
+  note fails the gnu test when the bundle's own `sysroot/<triple>/usr/lib/Scrt1.o` carries the
+  note (marked startup objects, #78); otherwise, and on musl, it is reported, not required:
+  musl libc and its startup objects are unmarked.
 
 The `job.bazel-rules.yml` CI job runs it on GitHub-hosted linux-amd64 and linux-arm64 runners and,
 for maintainer-reviewed code only, on the darwin pool. Pull requests and the merge queue run it

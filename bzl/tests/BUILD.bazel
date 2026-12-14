@@ -3,7 +3,6 @@
 # Hello-world C and C++ for every triple of the host's bundle, a ThinLTO link, and the
 # control-flow marker check (check.sh).
 
-load("@elide_toolchain//private:bundle.bzl", "version_newer")
 load("@elide_toolchain_bundles//:version.bzl", "TRIPLES", "VERSION")
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
@@ -12,13 +11,14 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":defs.bzl", "for_platform")
 load(":lto_test.bzl", "thin_lto_link_test")
 
-# Marked startup objects (#78) are in bundles newer than 2026.12.2: from then on every gnu
-# executable must carry the CET (x86_64) or BTI (aarch64) note. musl libc and its startup
-# objects are unmarked by design (docs/reference.md, Control-flow hardening), so musl
-# executables are reported, not required.
-CF_NOTE_REQUIRED = {
-    "gnu": version_newer(VERSION, "2026.12.2"),
-    "musl": False,
+# The control-flow note is required of a gnu executable when the bundle's own Scrt1.o carries
+# it (marked startup objects, #78): check.sh reads that file, so the gate follows the bundle,
+# not a version number. musl libc and its startup objects are unmarked by design
+# (docs/reference.md, Control-flow hardening), so musl executables are reported, not required.
+CF_REFERENCE = {
+    triple: "@elide_toolchain_bundles//:sysroot/{}/usr/lib/Scrt1.o".format(triple)
+    for triple in TRIPLES
+    if triple.endswith("-linux-gnu")
 }
 
 PLATFORM = {
@@ -29,19 +29,33 @@ PLATFORM = {
     "x86_64-unknown-linux-musl": "linux_x86_64_musl",
 }
 
+# The flag a consumer who wants the marker compiles with: the cfg adds none to user code.
+config_setting(
+    name = "linux_x86_64",
+    constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
+)
+
+config_setting(
+    name = "linux_aarch64",
+    constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"],
+)
+
 CF_FLAG = select({
-    "@platforms//cpu:x86_64": ["-fcf-protection=full"],
-    "@platforms//cpu:aarch64": ["-mbranch-protection=standard"],
+    ":linux_x86_64": ["-fcf-protection=full"],
+    ":linux_aarch64": ["-mbranch-protection=standard"],
+    "//conditions:default": [],
 })
 
 cc_binary(
     name = "hello_c",
     srcs = ["hello.c"],
+    copts = CF_FLAG,
 )
 
 cc_binary(
     name = "hello_cc",
     srcs = ["hello.cc"],
+    copts = CF_FLAG,
 )
 
 # Linux: Bazel's distributed ThinLTO (the thin_lto feature). darwin has no index-only link:
@@ -54,7 +68,7 @@ DARWIN_LTO = select({
 cc_binary(
     name = "hello_cc_thin_lto",
     srcs = ["hello.cc"],
-    copts = DARWIN_LTO,
+    copts = CF_FLAG + DARWIN_LTO,
     features = ["thin_lto"],
     linkopts = DARWIN_LTO,
 )
@@ -121,7 +135,7 @@ cc_test(
         args = [
             triple,
             VERSION,
-            "1" if CF_NOTE_REQUIRED.get(triple.rsplit("-", 1)[1], False) else "0",
+            "$(rootpath {})".format(CF_REFERENCE[triple]) if triple in CF_REFERENCE else "-",
             "$(rootpath @elide_toolchain_bundles//:bin/llvm-readelf)",
             "$(rootpaths :{}-cf_probe_obj)".format(triple),
             "$(rootpaths :{}-lto_probe_obj)".format(triple),
@@ -132,7 +146,7 @@ cc_test(
         data = [
             "@elide_toolchain_bundles//:bin/llvm-readelf",
             "@elide_toolchain_bundles//:bin/llvm-readobj",
-        ] + [":{}-{}".format(triple, t) for t in ("cf_probe_obj", "lto_probe_obj", "hello_c", "hello_cc", "hello_cc_thin_lto")],
+        ] + ([CF_REFERENCE[triple]] if triple in CF_REFERENCE else []) + [":{}-{}".format(triple, t) for t in ("cf_probe_obj", "lto_probe_obj", "hello_c", "hello_cc", "hello_cc_thin_lto")],
     )
     for triple in TRIPLES
 ]

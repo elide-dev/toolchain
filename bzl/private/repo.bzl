@@ -21,6 +21,9 @@ package(default_visibility = ["//visibility:public"])
 
 exports_files(glob(["bin/**"], allow_empty = True))
 
+# Each Linux sysroot's startup object: consumers' tests read its control-flow note (bzl/tests).
+exports_files(glob(["sysroot/*/usr/lib/Scrt1.o"], allow_empty = True))
+
 filegroup(
     name = "clang_driver",
     srcs = glob(["bin/clang", "bin/clang++", "bin/clang-[0-9]*"], allow_empty = True),
