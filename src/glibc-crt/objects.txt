@@ -1,0 +1,50 @@
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# What glibc 2.17's csu, io, stdlib, debug and nptl Makefiles build for the startup objects and
+# the two *_nonshared.a archives, reduced to the files the gnu sysroot installs. Compile lines,
+# member order and sources match the CentOS 7.9 build.log; scripts/lib/glibc-crt.sh reads this.
+#
+# cc   CPU OBJECT SUBDIR FLAVOR MODULE SOURCE   compile SOURCE (glibc-tree relative, run in SUBDIR;
+#                                               @ARCH@ = the CPU; "-" = empty C, as for Mcrt1.o)
+#      FLAVOR: c.o / S.o (glibc .o), S.os (.os: -DPIC -DSHARED), c.oS / S.oS (.oS: -fPIC
+#      -DPIC -DLIBC_NONSHARED=1); c = C, S = assembler.
+# ld   CPU OUTPUT INPUT...                      ld -r (csu/Makefile link-relocatable)
+# ar   CPU ARCHIVE MEMBER...                    archive, members in the RPM's order
+# inst CPU FILE...                              installed into SYSROOT/usr/lib, replacing the RPM's
+# CPU is x86_64, aarch64 or * (both).
+
+cc   *       start.o                csu    S.o  libc       sysdeps/@ARCH@/start.S
+cc   *       start.os               csu    S.os libc       sysdeps/@ARCH@/start.S
+cc   *       abi-note.o             csu    S.o  libc       csu/abi-note.S
+cc   *       init.o                 csu    c.o  libc       csu/init.c
+cc   *       gmon-start.o           csu    c.o  libc       csu/gmon-start.c
+cc   *       Mcrt1.o                csu    c.o  libc       -
+cc   *       crti.o                 csu    S.o  libc       sysdeps/@ARCH@/crti.S
+cc   *       crtn.o                 csu    S.o  libc       sysdeps/@ARCH@/crtn.S
+cc   *       elf-init.oS            csu    c.oS libc       csu/elf-init.c
+cc   aarch64 __read_tp.oS           csu    S.oS libc       sysdeps/unix/sysv/linux/aarch64/__read_tp.S
+cc   *       atexit.oS              stdlib c.oS libc       stdlib/atexit.c
+cc   *       at_quick_exit.oS       stdlib c.oS libc       stdlib/at_quick_exit.c
+cc   *       stat.oS                io     c.oS libc       io/stat.c
+cc   *       fstat.oS               io     c.oS libc       io/fstat.c
+cc   *       lstat.oS               io     c.oS libc       io/lstat.c
+cc   *       stat64.oS              io     c.oS libc       io/stat64.c
+cc   *       fstat64.oS             io     c.oS libc       io/fstat64.c
+cc   *       lstat64.oS             io     c.oS libc       io/lstat64.c
+cc   *       fstatat.oS             io     c.oS libc       io/fstatat.c
+cc   *       fstatat64.oS           io     c.oS libc       io/fstatat64.c
+cc   *       mknod.oS               io     c.oS libc       io/mknod.c
+cc   *       mknodat.oS             io     c.oS libc       io/mknodat.c
+cc   *       warning-nop.oS         debug  c.oS libc       debug/warning-nop.c
+cc   *       stack_chk_fail_local.oS debug c.oS libc       debug/stack_chk_fail_local.c
+cc   *       pthread_atfork.oS      nptl   c.oS libpthread nptl/pthread_atfork.c
+
+ld   *       crt1.o   start.o abi-note.o init.o
+ld   *       Scrt1.o  start.os abi-note.o init.o
+ld   *       gcrt1.o  crt1.o gmon-start.o
+
+ar   x86_64  libc_nonshared.a elf-init.oS atexit.oS at_quick_exit.oS stat.oS fstat.oS lstat.oS stat64.oS fstat64.oS lstat64.oS fstatat.oS fstatat64.oS mknod.oS mknodat.oS warning-nop.oS stack_chk_fail_local.oS
+ar   aarch64 libc_nonshared.a elf-init.oS __read_tp.oS atexit.oS at_quick_exit.oS stat.oS fstat.oS lstat.oS stat64.oS fstat64.oS lstat64.oS fstatat.oS fstatat64.oS mknod.oS mknodat.oS warning-nop.oS stack_chk_fail_local.oS
+ar   *       libpthread_nonshared.a pthread_atfork.oS
+
+inst *       crt1.o Scrt1.o gcrt1.o Mcrt1.o crti.o crtn.o libc_nonshared.a libpthread_nonshared.a

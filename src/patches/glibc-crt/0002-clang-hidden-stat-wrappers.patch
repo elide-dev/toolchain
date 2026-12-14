@@ -1,0 +1,48 @@
+Keep libc_nonshared.a's stat and mknod wrappers hidden under clang (elide-dev/toolchain#78).
+
+io/stat.c, io/fstat64.c, io/mknod.c and their siblings define the out-of-line copies of functions
+that a header has already defined extern inline (gnu_inline), then mark the definition
+attribute_hidden or alias it with weak_hidden_alias. gcc merges those attributes into the earlier
+inline definition; clang ignores attributes that follow a definition (-Wignored-attributes), so
+the members would export stat, fstat64, __stat, __mknod, ... with default visibility from every
+DSO that links libc_nonshared.a. The RPM's members keep them hidden.
+
+- include/sys/stat.h: declare __stat and __mknod hidden on their prototypes, before glibc's
+  internal inline definitions (libc_nonshared.a is the only place either is defined).
+- io/sys/stat.h: no public extern-inline wrappers while building libc_nonshared.a members
+  (LIBC_NONSHARED), which are exactly those functions' out-of-line definitions.
+
+diff --git a/include/sys/stat.h b/include/sys/stat.h
+--- a/include/sys/stat.h
++++ b/include/sys/stat.h
+@@ -3,7 +3,7 @@
+ 
+ #ifndef _ISOMAC
+ /* Now define the internal interfaces. */
+-extern int __stat (const char *__file, struct stat *__buf);
++extern int __stat (const char *__file, struct stat *__buf) attribute_hidden;
+ extern int __fstat (int __fd, struct stat *__buf);
+ extern int __lstat (const char *__file, struct stat *__buf);
+ extern int __chmod (const char *__file, __mode_t __mode);
+@@ -11,7 +11,7 @@
+ extern __mode_t __umask (__mode_t __mask);
+ extern int __mkdir (const char *__path, __mode_t __mode);
+ extern int __mknod (const char *__path,
+-		    __mode_t __mode, __dev_t __dev);
++		    __mode_t __mode, __dev_t __dev) attribute_hidden;
+ #if IS_IN (libc) || IS_IN (rtld)
+ hidden_proto (__fxstat)
+ hidden_proto (__fxstat64)
+diff --git a/io/sys/stat.h b/io/sys/stat.h
+--- a/io/sys/stat.h
++++ b/io/sys/stat.h
+@@ -447,7 +447,8 @@
+ 		       __mode_t __mode, __dev_t *__dev)
+      __THROW __nonnull ((3, 5));
+ 
+-#if defined __GNUC__ && __GNUC__ >= 2 && defined __USE_EXTERN_INLINES
++#if defined __GNUC__ && __GNUC__ >= 2 && defined __USE_EXTERN_INLINES \
++    && !defined LIBC_NONSHARED
+ /* Inlined versions of the real stat and mknod functions.  */
+ 
+ __extern_inline int

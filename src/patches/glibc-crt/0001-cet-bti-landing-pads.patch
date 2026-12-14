@@ -1,0 +1,77 @@
+Landing pads for glibc 2.17's hand-written startup code (elide-dev/toolchain#78).
+
+The indirect-branch targets among the startup objects get the landing pad later glibc gives them:
+_start (the loader jumps to it), _init and _fini (DT_INIT/DT_FINI, called through a pointer) and
+aarch64's __read_tp. _CET_ENDBR, BTI_C and BTI_JC come from src/glibc-crt/gnu-property.h, which
+also emits the GNU property note; they are empty without -fcf-protection or
+-mbranch-protection. _start takes BTI_JC (bti jc), not BTI_C, so it stays a valid target for a
+loader that jumps to it with BR through any register.
+
+diff --git a/sysdeps/aarch64/crti.S b/sysdeps/aarch64/crti.S
+--- a/sysdeps/aarch64/crti.S
++++ b/sysdeps/aarch64/crti.S
+@@ -73,6 +73,7 @@
+ 	.global	_init
+ 	.type	_init, %function
+ _init:
++	BTI_C
+ 	stp	x29, x30, [sp, -16]!
+ 	mov	x29, sp
+ #if PREINIT_FUNCTION_WEAK
+@@ -86,5 +87,6 @@
+ 	.global	_fini
+ 	.type	_fini, %function
+ _fini:
++	BTI_C
+ 	stp	x29, x30, [sp, -16]!
+ 	mov	x29, sp
+diff --git a/sysdeps/aarch64/start.S b/sysdeps/aarch64/start.S
+--- a/sysdeps/aarch64/start.S
++++ b/sysdeps/aarch64/start.S
+@@ -44,6 +44,7 @@
+ 	.globl _start
+ 	.type _start,#function
+ _start:
++	BTI_JC
+ 	/* Create an initial frame with 0 LR and FP */
+ 	mov	x29, #0
+ 	mov	x30, #0
+diff --git a/sysdeps/unix/sysv/linux/aarch64/__read_tp.S b/sysdeps/unix/sysv/linux/aarch64/__read_tp.S
+--- a/sysdeps/unix/sysv/linux/aarch64/__read_tp.S
++++ b/sysdeps/unix/sysv/linux/aarch64/__read_tp.S
+@@ -20,6 +20,7 @@
+ 
+ 	.hidden __read_tp
+ ENTRY (__read_tp)
++	BTI_C
+ 	mrs	x0, tpidr_el0
+ 	RET
+ END   (__read_tp)
+diff --git a/sysdeps/x86_64/crti.S b/sysdeps/x86_64/crti.S
+--- a/sysdeps/x86_64/crti.S
++++ b/sysdeps/x86_64/crti.S
+@@ -60,6 +60,7 @@
+ 	.globl _init
+ 	.type _init, @function
+ _init:
++	_CET_ENDBR
+ 	/* Maintain 16-byte stack alignment for called functions.  */
+ 	subq $8, %rsp
+ #if PREINIT_FUNCTION_WEAK
+@@ -77,4 +78,5 @@
+ 	.globl _fini
+ 	.type _fini, @function
+ _fini:
++	_CET_ENDBR
+ 	subq $8, %rsp
+diff --git a/sysdeps/x86_64/start.S b/sysdeps/x86_64/start.S
+--- a/sysdeps/x86_64/start.S
++++ b/sysdeps/x86_64/start.S
+@@ -60,6 +60,7 @@
+ 	.type _start,@function
+ _start:
+ 	cfi_startproc
++	_CET_ENDBR
+ 	/* Clearing frame pointer is insufficient, use CFI.  */
+ 	cfi_undefined (rip)
+ 	/* Clear the frame pointer.  The ABI suggests this be done, to mark

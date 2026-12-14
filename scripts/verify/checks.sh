@@ -383,7 +383,7 @@ musl_asm_stems() {
 # duplicates one at a time with `llvm-ar xN`.
 #
 # Exempt: compiler-rt (lib/clang/**, never scanned); on gnu only, glibc's own archives (listed in
-# glibc-files.txt); musl's bare 8-byte `!<arch>\n` stub archives; and hand-written assembly,
+# glibc-files.txt, plus the two stage 20 rebuilds from glibc's sources, glibc_crt_files); musl's bare 8-byte `!<arch>\n` stub archives; and hand-written assembly,
 # which has no IR. A member is assembly when BOTH hold:
 #   (a) what it is: a native ELF object with no .llvm.lto section and no .comment section.
 #       clang's code generator records llvm.ident in .comment for every C/C++ translation unit
@@ -403,6 +403,8 @@ check_bitcode() {
   while IFS= read -r a; do
     rel="${a#"$root/sysroot/$t"/}"
     if [ "$libc" = gnu ] && [ "$a" != "$rel" ] && grep -qxF "$rel" "$OUT_DIR/glibc-files.txt"; then continue; fi
+    # The rebuilt glibc archives (libc_nonshared.a, libpthread_nonshared.a) are native by design.
+    if [ "$libc" = gnu ] && [ "$a" != "$rel" ] && glibc_crt_files "$(triple_cpu "$t")" | sed 's#^#usr/lib/#' | grep -qxF "$rel"; then continue; fi
     # musl ships bare-header stub archives (libm.a, libpthread.a, ...): exactly "!<arch>\n".
     if cmp -s "$a" "$tmp/empty.a"; then continue; fi
     if ! names="$("$root/bin/llvm-ar" t "$a" 2>/dev/null)"; then bad="$bad$a: cannot list members"$'\n'; continue; fi
@@ -623,6 +625,10 @@ check_relocatable() {
   rm -rf "$VERIFY_DIR/reloc test"; mkdir -p "$VERIFY_DIR/reloc test"
   cp -a "$root" "$moved"
   for t in $ALL_TARGETS; do check_smoke "$moved" "$t" relocated; done
+  # The marker-report gate through the moved sysroot, for the first gnu triple.
+  for t in $ALL_TARGETS; do
+    if [ "$(triple_libc "$t")" = gnu ]; then check_cet_report_link "$moved" "$t" relocated; break; fi
+  done
   if "$moved/bin/elide-toolchain" doctor >/dev/null; then pass "doctor (relocated)"; else fail "doctor (relocated)" "see elide-toolchain doctor"; fi
   for t in $ALL_TARGETS; do
     if python3 "$ROOT_DIR/scripts/verify/clangd.py" "$moved" "$t"; then
@@ -738,6 +744,9 @@ run_all_checks() {
     check_components "$root" "$t"
     check_bitcode "$root" "$t"
     if [ "$(triple_os "$t")" = linux ]; then check_cf_markers "$root" "$t"; check_cfi_frontend "$root" "$t"; fi
+    # gnu: rebuilt glibc startup objects keep the RPM symbol tables and pass the lld marker report.
+    check_glibc_crt_symbols "$root" "$t"
+    check_cet_report_link "$root" "$t"
     check_rust "$root" "$t"
     if [ "$(triple_os "$t")" = linux ]; then check_fat_lto "$root" "$t"; fi
     if [ "$(triple_libc "$t")" = gnu ]; then

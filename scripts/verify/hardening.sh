@@ -206,3 +206,109 @@ check_cfi_frontend() {
   fi
   rm -rf "$tmp"
 }
+
+# check_glibc_crt_symbols ROOT TRIPLE — gnu: the startup objects stage 20 rebuilt from the glibc
+# 2.17 sources (crt1.o … libpthread_nonshared.a, issue #78) define and require exactly the global
+# symbols of the RPM files they replace, member by member, with the same binding, visibility and
+# type. Stage 20 stored the RPM's table in glibc-crt-symbols.txt and refused to install on a
+# mismatch; this re-checks what was packaged.
+check_glibc_crt_symbols() {
+  local root="$1" t="$2" name="glibc startup symbols $2" list="$OUT_DIR/glibc-crt-symbols.txt" want got delta n
+  [ "$(triple_libc "$t")" = gnu ] || return 0
+  if [ ! -s "$list" ]; then fail "$name" "missing $list (stage 20 writes it)"; return; fi
+  want="$(cat "$list")"
+  got="$(glibc_crt_symtab_files "$root/bin/llvm-readelf" "$root/sysroot/$t/usr/lib" "$(triple_cpu "$t")")"
+  delta="$(glibc_crt_symtab_diff "$want" "$got")"
+  if [ -z "$delta" ]; then pass "$name"; return; fi
+  n="$(printf '%s\n' "$delta" | wc -l | tr -d ' ')"
+  printf '%s\n' "$delta" | sed "s/^/      ($name) /" >&2
+  fail "$name" "$n difference(s) from the RPM (-RPM +bundle), first: $(printf '%s\n' "$delta" | head -3 | paste -sd ';' - | sed 's/;/; /g')"
+}
+
+# cf_report_option CPU — lld's per-input marker report for CPU (-z <option>=error|warning).
+cf_report_option() {
+  case "$1" in
+    x86_64) echo cet-report ;;
+    aarch64) echo bti-report ;;
+    *) echo "" ;;
+  esac
+}
+
+# cf_report_inputs — the inputs lld's -z cet-report / -z bti-report lines on stdin name, one per
+# line ("ld.lld: error: /x/libc.a(printf.o): -z cet-report: file does not have …").
+cf_report_inputs() {
+  sed -n -E 's/^.*: (warning|error): (.*): -z (cet|bti)-report: .*$/\2/p' | LC_ALL=C sort -u
+}
+
+# cf_report_offenders ROOT TRIPLE GLIBC_LIST — the reported inputs (stdin, as cf_report_inputs
+# prints them) that are not exempt glibc files of ROOT's sysroot (cf_scan_exempt).
+cf_report_offenders() {
+  local root="$1" t="$2" list="$3" in path abs rroot rel
+  rroot="$(cd "$root" && pwd -P)"
+  while IFS= read -r in; do
+    [ -n "$in" ] || continue
+    path="${in%%(*}"
+    abs="$(realpath -m -- "$path" 2>/dev/null || printf '%s' "$path")"
+    rel="${abs#"$rroot"/}"
+    if [ "$rel" != "$abs" ] && cf_scan_exempt "$t" "$rel" "$list"; then continue; fi
+    printf '%s\n' "$in"
+  done
+}
+
+# cf_link_problem ERRFILE — why a link failed: the unmarked inputs lld reported, else its first lines.
+cf_link_problem() {
+  local named
+  named="$(cf_report_inputs < "$1" | head -3 | paste -sd ' ' -)"
+  if [ -n "$named" ]; then printf 'unmarked %s\n' "$named"; else head -2 "$1" | paste -sd ' ' -; fi
+}
+
+# check_cet_report_link ROOT TRIPLE [LABEL] — gnu: the standing link gate of issue #78. hello.c and
+# hello.cpp (libc++) link as dynamic PIEs and hello.c with -pg (gcrt1.o, non-PIE) under
+# -z cet-report=error (x86_64) or -z bti-report=error (aarch64), and run. A -static hello.c links
+# and runs under the =warning form, and every input it reports must be one of glibc's own
+# prebuilt files (libc.a and its siblings, which are not rebuilt): our startup objects and
+# runtimes must never be named. Canary: hello.c plus a one-function assembly object without the
+# property note must fail the =error link, naming that object. Proves link-time marking only.
+check_cet_report_link() {
+  local root="$1" t="$2" label="${3:-}" opt tmp name cc cxx probs=() off hf=()
+  local list="$OUT_DIR/glibc-files.txt" msg="hello from elide-toolchain" fx="$ROOT_DIR/tests/fixtures"
+  [ "$(triple_libc "$t")" = gnu ] || return 0
+  opt="$(cf_report_option "$(triple_cpu "$t")")"
+  [ -n "$opt" ] || return 0
+  name="$opt link $t${label:+ ($label)}"
+  cc="$root/bin/$t-clang"; cxx="$root/bin/$t-clang++"
+  # The cfg adds no control-flow flag for consumers' code: compile the fixtures as a consumer
+  # who wants the marker would (the gate is about everything else the link pulls in).
+  read -r -a hf <<< "$(hardening_flags "$t")"
+  tmp="$(mktemp -d)"
+  if ! "$cc" "${hf[@]}" -fPIE -pie "$fx/hello.c" -Wl,-z,"$opt"=error -o "$tmp/pie-c" 2>"$tmp/err"; then
+    probs+=("C PIE: $(cf_link_problem "$tmp/err")")
+  elif [ "$("$tmp/pie-c")" != "$msg" ]; then probs+=("C PIE did not run"); fi
+  if ! "$cxx" "${hf[@]}" -fPIE -pie "$fx/hello.cpp" -Wl,-z,"$opt"=error -o "$tmp/pie-cxx" 2>"$tmp/err"; then
+    probs+=("C++ PIE: $(cf_link_problem "$tmp/err")")
+  elif [ "$("$tmp/pie-cxx")" != "$msg" ]; then probs+=("C++ PIE did not run"); fi
+  if ! "$cc" "${hf[@]}" -pg -no-pie "$fx/hello.c" -Wl,-z,"$opt"=error -o "$tmp/pg-c" 2>"$tmp/err"; then
+    probs+=("C -pg: $(cf_link_problem "$tmp/err")")
+  elif [ "$(cd "$tmp" && ./pg-c)" != "$msg" ]; then probs+=("C -pg did not run"); fi
+  # glibc 2.17's libpthread.a is one object that redefines libc.a symbols (__libc_sigaction, ...);
+  # lld pulls it late (libunwind's .deplibs), so link it whole and first, as glibc advises.
+  if ! "$cc" "${hf[@]}" -static "$fx/hello.c" -Wl,--whole-archive -lpthread -Wl,--no-whole-archive \
+      -Wl,-z,"$opt"=warning -o "$tmp/static-c" 2>"$tmp/err"; then
+    probs+=("C -static: $(head -2 "$tmp/err" | paste -sd ' ' -)")
+  else
+    off="$(cf_report_inputs < "$tmp/err" | cf_report_offenders "$root" "$t" "$list" | head -3 | paste -sd ' ' -)"
+    if [ -n "$off" ]; then probs+=("C -static: unmarked non-glibc $off"); fi
+    if [ "$("$tmp/static-c")" != "$msg" ]; then probs+=("C -static did not run"); fi
+  fi
+  # Canary: an assembly function without .note.gnu.property must fail the same gate, by name.
+  printf '\t.text\n\t.globl elide_cf_canary\n\t.type elide_cf_canary, %%function\nelide_cf_canary:\n\tret\n' > "$tmp/canary.s"
+  if ! "$cc" -c "$tmp/canary.s" -o "$tmp/canary.o" 2>"$tmp/err"; then
+    probs+=("canary: cannot assemble: $(head -2 "$tmp/err" | paste -sd ' ' -)")
+  elif "$cc" "${hf[@]}" -fPIE -pie "$fx/hello.c" "$tmp/canary.o" -Wl,-z,"$opt"=error -o "$tmp/canary" 2>"$tmp/err"; then
+    probs+=("canary: an unmarked object linked under -z $opt=error")
+  elif ! cf_report_inputs < "$tmp/err" | grep -q 'canary\.o$'; then
+    probs+=("canary: the link failed without naming canary.o: $(head -2 "$tmp/err" | paste -sd ' ' -)")
+  fi
+  rm -rf "$tmp"
+  if [ "${#probs[@]}" -eq 0 ]; then pass "$name"; else fail "$name" "$(printf '%s; ' "${probs[@]}" | sed 's/; $//')"; fi
+}

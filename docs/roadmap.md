@@ -17,15 +17,16 @@ GitHub Issues; the project lead prioritizes them with maintainers.
 5. Expand regression cases for fat/distributed ThinLTO, clangd, allocator ownership,
    and sanitizer add-ons as adopter reports expose gaps.
 
-Control-flow hardening ([reference](reference.md#control-flow-hardening)): the next planned
-piece of work is marked glibc-floor startup objects. glibc 2.17's `crt1.o`, `Scrt1.o`,
-`gcrt1.o`, `crti.o`, `crtn.o`, `libc_nonshared.a` and `libpthread_nonshared.a` carry no CET
-or BTI note, so every output linked against the gnu sysroot is unmarked, including GraalVM
-native-image links that use this bundle's gnu clang as the native compiler. The plan is to
-rebuild those objects from glibc 2.17 sources with property notes and landing pads, keeping
-the 2.17 ABI floor. The linker computes the output property only from relocatable inputs, so
-the `libc.so.6` and loader stubs are out of scope. Once it lands, a `-z cet-report=error` test
-link against the gnu sysroot becomes a standing check.
+Control-flow hardening ([reference](reference.md#control-flow-hardening)): marked
+glibc-floor startup objects ([#78](https://github.com/elide-dev/toolchain/issues/78)) are
+implemented. Stage 20 rebuilds glibc 2.17's
+`crt1.o`, `Scrt1.o`, `gcrt1.o`, `Mcrt1.o`, `crti.o`, `crtn.o`, `libc_nonshared.a` and
+`libpthread_nonshared.a` from the pinned CentOS source RPM with property notes and landing
+pads, keeping the 2.17 ABI (each file defines and requires exactly the RPM's symbols). A
+`-z cet-report=error` (aarch64: `-z bti-report=error`) link against the gnu sysroot is a
+standing stage-95 check. `libc.so.6` and the loader are out of scope (the linker computes the
+output property only from relocatable inputs), and so is glibc's prebuilt `libc.a`, so
+`-static` gnu outputs stay unmarked.
 
 Not planned: `endbr64` in musl libc by hand-patching its assembly. A consumer that needs
 GraalVM software CFI (`-H:CFI=SW`) on musl should start from upstream GraalVM's sandbox
