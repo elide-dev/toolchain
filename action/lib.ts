@@ -80,9 +80,10 @@ export function addonRequired(sanitizer: Sanitizer): boolean {
 
 /**
  * Add-ons the `addon` input installs, published for every bundle platform: `safe-c` (Safe C / Safe C++
- * checkers, docs/safe-c.md). Sanitizer add-ons come with the `sanitizer` input instead.
+ * checkers, docs/safe-c.md) and `cosmo` (Cosmopolitan cosmocc/cosmoc++, docs/cosmo.md). Sanitizer
+ * add-ons come with the `sanitizer` input instead.
  */
-export const ADDONS = ["safe-c"] as const;
+export const ADDONS = ["safe-c", "cosmo"] as const;
 export type Addon = (typeof ADDONS)[number];
 
 export function parseAddon(input: string): Addon | null {

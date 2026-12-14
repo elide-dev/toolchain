@@ -21,7 +21,7 @@ inputs:
     description: "Optional sanitizer (asan|tsan|msan|ubsan|lsan|hwasan|safestack|cfi; requires target). Exports the sanitizer front-ends; on Linux, asan/tsan/msan/cfi also fetch, verify and extract that sanitizer's add-on archive (required for msan and cfi; cfi is x86_64 Linux only)"
     required: false
   addon:
-    description: "Optional add-on: safe-c (Safe C / Safe C++ checkers: bin/safecc, bin/safec++, bin/<triple>-safecc, bin/<triple>-safec++; every bundle platform). Fetched, checksum-verified and version-checked against the bundle; failure is fatal"
+    description: "Optional add-on: safe-c (Safe C / Safe C++ checkers: bin/safecc, bin/safec++, bin/<triple>-safecc, bin/<triple>-safec++) or cosmo (Cosmopolitan bin/cosmocc, bin/cosmoc++; -mclang uses the bundle's clang); every bundle platform. Fetched, checksum-verified and version-checked against the bundle; failure is fatal"
     required: false
   addon-archive:
     description: "Install the addon from a local .tar.xz instead of downloading (testing)"

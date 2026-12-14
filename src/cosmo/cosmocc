@@ -1,0 +1,61 @@
+#!/bin/sh
+# Copyright the Elide Toolchain contributors.
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+# cosmocc / cosmoc++ — Cosmopolitan (Actually Portable Executable) compilers of the cosmo add-on
+# (docs/cosmo.md).
+#
+# Installed as bin/cosmocc and bin/cosmoc++. Each runs the add-on's cosmocc 5.1.0 under
+# libexec/cosmocc (GCC by default; `-mclang` compiles with the bundle's own clang):
+#
+#   cosmocc  ARGS = libexec/cosmocc/bin/cosmocc  ARGS
+#   cosmoc++ ARGS = libexec/cosmocc/bin/cosmoc++ ARGS
+#
+# Exit 2, before running anything, when the add-on is not installed, was built for another bundle
+# version, or the bundle sits under a path containing a space (cosmocc does not support one).
+set -eu
+
+name=${0##*/} lang=""
+
+err() { echo "$name: $*" >&2; exit 2; }
+
+# pick PATH — the first name on the symlink chain that is a front-end name sets the language.
+pick() {
+  [ -z "$lang" ] || return 0
+  n=${1##*/}
+  case $n in
+    cosmocc) lang=c ;;
+    cosmoc++) lang=c++ ;;
+    *) return 0 ;;
+  esac
+  name=$n
+}
+
+self=$0
+pick "$self"
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname -- "$self")/$link ;;
+  esac
+  pick "$self"
+done
+root=$(CDPATH='' cd -- "$(dirname -- "$self")/.." && pwd -P)
+[ -n "$lang" ] || err "call this as cosmocc or cosmoc++"
+
+cc=$root/libexec/cosmocc/bin/cosmocc
+meta=$root/share/cosmo/cosmo.addon.json
+if [ ! -x "$cc" ] || [ ! -f "$meta" ]; then
+  err "cosmo add-on not installed in $root (install it: elide-toolchain addon install cosmo)"
+fi
+have=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$meta" | head -n 1)
+want=$(cat "$root/share/elide-toolchain/VERSION" 2>/dev/null || true)
+if [ -z "$want" ] || [ "$have" != "$want" ]; then
+  err "the cosmo add-on is version '$have' but this bundle is '$want'; install the add-on of the same release (elide-toolchain addon install cosmo)"
+fi
+case $root in
+  *' '*) err "cosmocc does not support a toolchain path containing a space ($root); move the bundle" ;;
+esac
+
+if [ "$lang" = c ]; then exec "$cc" "$@"; fi
+exec "$root/libexec/cosmocc/bin/cosmoc++" "$@"

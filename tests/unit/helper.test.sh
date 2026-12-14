@@ -228,6 +228,26 @@ assert_ok test -x "$B/bin/safecc"
 assert_contains "$("$H" addon install 2>&1 || true)" "safe-c"
 rm -rf "$B/libexec/safe-c" "$B/share/safe-c" "$B/bin/safecc"
 
+# addon install cosmo (docs/cosmo.md): any bundle platform, version-checked, checksum by default
+CO="$T/co"; mkdir -p "$CO/elide-toolchain/share/cosmo" "$CO/elide-toolchain/libexec/cosmocc/bin" "$CO/elide-toolchain/bin"
+printf '{\n  "addon": "cosmo",\n  "version": "1999.1.0"\n}\n' > "$CO/elide-toolchain/share/cosmo/cosmo.addon.json"
+printf '#!/bin/sh\n' > "$CO/elide-toolchain/libexec/cosmocc/bin/cosmocc"; chmod +x "$CO/elide-toolchain/libexec/cosmocc/bin/cosmocc"
+cp "$ROOT_DIR/src/cosmo/cosmocc" "$CO/elide-toolchain/bin/cosmocc"
+tar -C "$CO" -cJf "$T/cosmo-old.tar.xz" elide-toolchain
+assert_contains "$("$H" addon install cosmo --from "$T/cosmo-old.tar.xz" --no-verify 2>&1 || true)" "1999.1.0"
+assert_fails test -e "$B/libexec/cosmocc"
+printf '{\n  "addon": "cosmo",\n  "version": "2026.10.0"\n}\n' > "$CO/elide-toolchain/share/cosmo/cosmo.addon.json"
+tar -C "$CO" -cJf "$T/cosmo.tar.xz" elide-toolchain
+assert_fails "$H" addon install cosmo --from "$T/cosmo.tar.xz"     # no .sha256
+assert_fails "$H" addon install cosmo --from "$T/safe-c.tar.xz" --no-verify   # not the cosmo add-on
+assert_fails test -e "$B/libexec/cosmocc"
+(cd "$T" && sha256sum cosmo.tar.xz > cosmo.tar.xz.sha256)
+assert_contains "$("$H" addon install cosmo --from "$T/cosmo.tar.xz")" "installed cosmo add-on"
+assert_ok test -x "$B/libexec/cosmocc/bin/cosmocc"
+assert_ok test -x "$B/bin/cosmocc"
+assert_contains "$("$H" addon install 2>&1 || true)" "cosmo"
+rm -rf "$B/libexec/cosmocc" "$B/share/cosmo" "$B/bin/cosmocc"
+
 # --- cfi (spec 2026-12-11 §4.4): no runtime, needs its add-on ------------------------------------
 for t in $G $M; do : > "$SD/$t-cfi.cfg"; done
 assert_fails "$H" env --target $M --sanitizer cfi

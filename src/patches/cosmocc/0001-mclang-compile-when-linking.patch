@@ -1,0 +1,57 @@
+cosmocc -mclang: compile with clang also when the same call links (elide-dev/toolchain#81).
+
+Upstream bin/cosmocc (5.1.0) switches back to GCC for the whole call whenever it links
+(`if [ $INTENT = ld ]; then use_gcc; fi`), so `cosmocc -mclang -o prog prog.c` compiles prog.c
+with GCC and only `-mclang -c` reaches clang. Keep the selected compiler for compiling and run
+the link through GCC's driver (gcc, or g++ for C++) with GNU ld.bfd, as upstream links in every
+mode; the link no longer gets clang's --target flag. Plain cosmocc (GCC) is unchanged.
+
+--- a/bin/cosmocc
++++ b/bin/cosmocc
+@@ -343,9 +343,8 @@
+   fi
+ fi
+ 
+-if [ $INTENT = ld ]; then
+-  use_gcc
+-fi
++# -mclang compiles with clang also when this call links (cc -o prog prog.c);
++# the link itself always runs GCC's driver with GNU ld.bfd (LD_* below).
+ 
+ if [ x"$MODE" = x"sysv" ]; then
+   SUPPORT_VECTOR=linux+mac+bsd
+@@ -389,6 +388,14 @@
+ fi
+ 
+ if [ $CPLUSPLUS -eq 1 ]; then
++  LD_X86_64="$BIN/x86_64-linux-cosmo-g++"
++  LD_AARCH64="$BIN/aarch64-linux-cosmo-g++"
++else
++  LD_X86_64="$BIN/x86_64-linux-cosmo-gcc"
++  LD_AARCH64="$BIN/aarch64-linux-cosmo-gcc"
++fi
++
++if [ $CPLUSPLUS -eq 1 ]; then
+   CC_X86_64=$CXX_X86_64
+   CC_AARCH64=$CXX_AARCH64
+   CFLAGS="$CFLAGS -std=gnu++17"
+@@ -672,8 +679,7 @@
+ TEMP_FILES="${TEMP_FILES} $out2"
+ (
+   set -- \
+-      "$CC_X86_64" \
+-      $TARGET_X86_64 \
++      "$LD_X86_64" \
+       -o"$OUTPUT_X86_64"\
+       $CRT_X86_64 \
+       $LDFLAGS_X86_64 \
+@@ -690,8 +696,7 @@
+ pid1=$!
+ (
+   set -- \
+-      "$CC_AARCH64" \
+-      $TARGET_AARCH64 \
++      "$LD_AARCH64" \
+       -o"$OUTPUT_AARCH64"\
+       $CRT_AARCH64 \
+       $LDFLAGS_AARCH64 \

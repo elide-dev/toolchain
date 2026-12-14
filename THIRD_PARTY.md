@@ -15,6 +15,7 @@ Major sources include LLVM/Clang (Apache-2.0 with LLVM exceptions), musl (MIT),
 Safe C / Safe C++ (the `safe-c` submodule, `elide-tools/safe-c` branch `elide/23.x`: the
 safe-c-project fork of swiftlang's llvm-project, Apache-2.0 with LLVM exceptions; built only into
 the separate `-safe-c` add-on, which ships its `LICENSE.TXT` under `share/safe-c/licenses/`),
+Cosmopolitan (see below; only in the separate `-cosmo` add-on),
 the official Rust toolchain binaries (Apache-2.0 OR MIT, with the third-party
 notices shipped under `share/elide-toolchain/licenses/rust/`),
 glibc (LGPL and associated notices), Linux UAPI headers (file-specific syscall
@@ -35,6 +36,29 @@ and aarch64's `sysdeps/aarch64/start.S` and `sysdeps/unix/sysv/linux/aarch64/__r
 carry no such exception (x86_64's `start.S` does). The
 source RPM, the patches and the stand-in configuration headers in `src/glibc-crt/` are the
 corresponding source.
+
+The `-cosmo` add-on (docs/cosmo.md) redistributes cosmocc 5.1.0 (`jart/cosmopolitan` release
+5.1.0: Cosmopolitan Libc, its libcxx and compiler-rt and its tools under ISC and other
+permissive terms; Cosmopolitan's `LICENSE` ships as `share/cosmo/licenses/LICENSE.cosmopolitan`).
+GCC 16.2 and GNU binutils 2.47 (GPL-3.0-or-later), statically linked with GMP, MPFR and MPC
+(LGPL-3.0-or-later) and ISL (MIT), are taken from superconfigure `z0.0.70`'s
+`x86_64-gcc.zip` and `aarch64-gcc.zip` (the SHA-256s cosmopolitan 5.1.0's
+`tool/cosmocc/package.sh` pins) in place of the compilers inside the cosmocc zip; cosmocc's
+GPL/LGPL texts ship under `share/cosmo/licenses/`. GNU make and ctags are removed. Each release
+publishes `elide-toolchain-<ver>-cosmo-sources.tar.xz` with the corresponding sources, each pinned by
+SHA-256 in `versions.env` (`COSMO_SRC_*`): superconfigure at tag `z0.0.70`
+(commit `d3b8ea81208f3985a6cae3f796e1b54cb0d5879f`; build recipes and the binutils patch
+`compiler/binutils/minimal.diff`), `jart/gcc` commit `87d91c9cfc5293fa1a4ba7573bd4c1d41fe0a075`
+(branch `portcosmo-16.2`), binutils-2.47.tar.gz, gmp-6.3.0, mpfr-4.2.0, mpc-1.3.0 and isl-0.18
+(the GNU tarballs match superconfigure's `check.signature` pins).
+**That binding is inferred from timing, not attested upstream.** superconfigure clones the GCC
+branch without recording a commit or checksum. `87d91c9` is the branch's only push ever
+(2026-12-10T15:51Z per GitHub's activity log); the zips' GCC binaries carry the zip-local time
+2026-12-10 07:57, which is 15:57Z if the builder ran on US Pacific time (consistent with the
+zips' 17:10Z upload). The binutils binaries carry 07:53; the binutils patch level is taken to be
+`compiler/binutils/minimal.diff` at the tag, since the only later change to it (commit `5187b806`,
+a Windows mmap fix) was committed on 2026-12-13, after the zips were published. The bundle's clang
+replaces the clang cosmocc ships; nothing of superconfigure's LLVM is redistributed.
 
 Package metadata preserves first-party license texts and the LLVM notices already
 collected by stage 90. A complete per-component distribution notice and source-offer

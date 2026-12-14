@@ -22044,7 +22044,7 @@ function addonAssetName(version, p, sanitizer) {
 function addonRequired(sanitizer) {
   return sanitizer === "msan" || sanitizer === "cfi";
 }
-var ADDONS = ["safe-c"];
+var ADDONS = ["safe-c", "cosmo"];
 function parseAddon(input) {
   const a = input.trim().toLowerCase();
   if (!a)

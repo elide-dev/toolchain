@@ -79,6 +79,16 @@ jobs:
             if [ -f "$a" ] && [ -f "$a.sha256" ]; then echo "ok $a"; else echo "::error::missing $a(.sha256)"; missing=1; fi
           done
           exit "$missing"
+      - name: "Verify cosmo add-ons and their sources"
+        # Every platform ships the cosmo add-on (job.cosmo.yml, docs/cosmo.md), and each release carries
+        # the corresponding sources of its GPL/LGPL binaries once (THIRD_PARTY.md).
+        run: |
+          missing=0
+          for a in dist/elide-toolchain-${GITHUB_REF_NAME#v}-{linux-amd64,linux-arm64,darwin-arm64}-cosmo.tar.xz \
+                   "dist/elide-toolchain-${GITHUB_REF_NAME#v}-cosmo-sources.tar.xz"; do
+            if [ -f "$a" ] && [ -f "$a.sha256" ]; then echo "ok $a"; else echo "::error::missing $a(.sha256)"; missing=1; fi
+          done
+          exit "$missing"
       - name: "Verify LLVM C API binding"
         # The linux-amd64 build job ships the Java binding of lib/libLLVM-C.so (scripts/llvm-c-ffm.sh).
         run: |
@@ -99,8 +109,9 @@ jobs:
               --source-ref "$GITHUB_REF" --deny-self-hosted-runners
           done
       - name: "GitHub Release"
-        # dist/* = per platform: bundle, SBOM, sanitizer add-ons (Linux), the Safe C add-on, each archive's .sha256;
-        # once: llvm-c-ffm-<version>{,-sources}.jar (+ .sha256), the Java binding of lib/libLLVM-C.so.
+        # dist/* = per platform: bundle, SBOM, sanitizer add-ons (Linux), the Safe C and cosmo add-ons, each
+        # archive's .sha256; once: llvm-c-ffm-<version>{,-sources}.jar (+ .sha256), the Java binding of
+        # lib/libLLVM-C.so, and the cosmo add-on's corresponding sources (-cosmo-sources.tar.xz + .sha256).
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

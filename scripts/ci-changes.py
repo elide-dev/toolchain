@@ -81,6 +81,44 @@ def without_safe_c_pins(content):
     return SAFE_C_PIN.sub(b'', content)
 
 
+# The Cosmopolitan add-on (docs/cosmo.md): its job (job.cosmo.yml) repackages and checks it. Stage 66
+# runs only with BUILD_COSMO=yes and nothing the main bundle builds or packages reads these paths,
+# so alone they skip the native matrix. scripts/lib/cosmo.sh is shared (stage 90 reads it).
+COSMO_FILES = {'scripts/stages/66-cosmo.sh', 'scripts/verify/cosmo.sh', 'scripts/cosmo-sources.sh',
+               '.github/workflows/job.cosmo.yml'}
+COSMO_PREFIXES = ('src/cosmo/', 'src/patches/cosmocc/', 'tests/fixtures/cosmo/')
+COSMO_PIN = re.compile(rb'^COSMO(?:CC|POLITAN)?_[A-Z0-9_]*=[^\n]*\n?', re.M)
+# Shared with the main build and run by the cosmo job: build.sh (sources vars.sh and every
+# scripts/lib/ file), verify/checks.sh (cosmo.sh's pass/fail) and the cache pruner.
+COSMO_SHARED = {'build.sh', 'vars.sh', 'scripts/verify/checks.sh', 'scripts/prune-ci-caches.sh'}
+COSMO_SHARED_PREFIXES = ('scripts/lib/',)
+
+
+def cosmo_path(path):
+    """The cosmo add-on's own paths: they select its job and alone skip the native matrix."""
+    return path in COSMO_FILES or path.startswith(COSMO_PREFIXES)
+
+
+def cosmo_shared(path):
+    """Shared with the main build: selects the cosmo job without exempting the native matrix."""
+    return path in COSMO_SHARED or path.startswith(COSMO_SHARED_PREFIXES)
+
+
+def cosmo_pins(content):
+    """versions.env's COSMO_*, COSMOCC_* and COSMOPOLITAN_* assignments."""
+    return COSMO_PIN.findall(content)
+
+
+def without_addon_pins(content):
+    """versions.env without the add-ons' own assignments (SAFE_C_*, COSMO*_)."""
+    return COSMO_PIN.sub(b'', SAFE_C_PIN.sub(b'', content))
+
+
+def requires_cosmo(paths):
+    """Path-only: an empty or unknown diff runs the job (versions.env needs content: classify)."""
+    return not paths or any(cosmo_path(path) or cosmo_shared(path) for path in paths)
+
+
 def requires_safe_c(paths):
     """Path-only: an empty or unknown diff runs the job (versions.env needs content: classify)."""
     return not paths or any(safe_c_path(path) or safe_c_shared(path) for path in paths)
@@ -88,7 +126,8 @@ def requires_safe_c(paths):
 
 def requires_full(paths):
     """Path-only conservative classifier, before exact-content checks."""
-    return not paths or any(not fast_path(path) and not safe_c_path(path) for path in paths)
+    return not paths or any(not fast_path(path) and not safe_c_path(path) and not cosmo_path(path)
+                            for path in paths)
 
 
 def git(*args):
@@ -121,19 +160,22 @@ def changed(base, head):
 
 
 def classify(base, head):
-    """(native, safe_c): whether the main native matrix and the Safe C job are required."""
+    """(native, safe_c, cosmo): whether the native matrix and each add-on job are required."""
     paths = changed(base, head)
     if not paths:
-        return True, True
+        return True, True, True
     # Exact reviewed packaging-only changes are recorded by old/new blob IDs.
     # They cannot exempt another revision of either file or any native code change.
     manifest = Path(__file__).resolve().parents[1] / '.github/native-build-exemptions.json'
     exemptions = json.loads(manifest.read_text()) if manifest.exists() else []
     native = []
-    safe_c = False
+    safe_c = cosmo = False
     for path in paths:
         if safe_c_path(path):
             safe_c = True
+            continue
+        if cosmo_path(path):
+            cosmo = True
             continue
         if fast_path(path):
             continue
@@ -144,6 +186,11 @@ def classify(base, head):
                     for e in (old, new)]
             if pins[0] is None or pins[0] != pins[1]:
                 safe_c = True
+            # Likewise any COSMO*_ assignment selects the cosmo job.
+            pins = [cosmo_pins(git('cat-file', 'blob', e[2])) if e and e[1] == 'blob' else None
+                    for e in (old, new)]
+            if pins[0] is None or pins[0] != pins[1]:
+                cosmo = True
         if old and new and old[0] == new[0] and old[0] in {'100644', '100755'}:
             before, after = git('cat-file', 'blob', old[2]), git('cat-file', 'blob', new[2])
             if without_notice(before) == without_notice(after):
@@ -151,9 +198,12 @@ def classify(base, head):
         # A shared file changed beyond its license notice: the add-on job runs too.
         if safe_c_shared(path):
             safe_c = True
+        if cosmo_shared(path):
+            cosmo = True
         if old and new and old[0] == new[0] and old[0] in {'100644', '100755'}:
-            # A Safe C pin move that edits only SAFE_C_* lines of versions.env skips the native matrix.
-            if path == 'versions.env' and without_safe_c_pins(before) == without_safe_c_pins(after):
+            # An add-on pin move that edits only SAFE_C_* / COSMO*_ lines of versions.env skips the
+            # native matrix.
+            if path == 'versions.env' and without_addon_pins(before) == without_addon_pins(after):
                 continue
             if any(e['path'] == path and e['before'] == old[2] and e['after'] == new[2]
                    for e in exemptions):
@@ -161,22 +211,24 @@ def classify(base, head):
         native.append(path)
     if native:
         print('Native inputs changed: ' + ', '.join(native))
-    return bool(native), safe_c
+    return bool(native), safe_c, cosmo
 
 
 def main():
     base, head = os.environ.get('DIFF_BASE', ''), os.environ.get('DIFF_HEAD', '')
-    full = bazel = safe_c = True
+    full = bazel = safe_c = cosmo = True
     if base and head and set(base) != {'0'}:
-        full, safe_c = classify(base, head)
+        full, safe_c, cosmo = classify(base, head)
         bazel = requires_bazel(changed(base, head))
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         output.write(f'full={str(full).lower()}\n')
         output.write(f'bazel={str(bazel).lower()}\n')
         output.write(f'safe_c={str(safe_c).lower()}\n')
+        output.write(f'cosmo={str(cosmo).lower()}\n')
     print('Full native validation required' if full else 'Maintenance-only change: fast tests, hygiene and Gate remain active')
     print('Bazel rules job selected' if bazel else 'Bazel rules unchanged: job skipped on PRs and in the merge queue')
     print('Safe C add-on job selected' if safe_c else 'Safe C add-on unchanged: job skipped on PRs and in the merge queue')
+    print('Cosmo add-on job selected' if cosmo else 'Cosmo add-on unchanged: job skipped on PRs and in the merge queue')
 
 
 if __name__ == '__main__':

@@ -36,6 +36,8 @@ stage_main() {
   mapfile -t -O "${#tar_flags[@]}" tar_flags < <(addon_excludes)
   # So do the Safe C add-on's (stage 65 packages them itself; docs/safe-c.md).
   mapfile -t -O "${#tar_flags[@]}" tar_flags < <(safe_c_addon_excludes)
+  # And the cosmo add-on's (stage 66; docs/cosmo.md).
+  mapfile -t -O "${#tar_flags[@]}" tar_flags < <(cosmo_addon_excludes)
   local level
   level="$(xz_level)"
   log "compressing with xz -$level ($(is_release_build && echo release || echo non-release) build)"

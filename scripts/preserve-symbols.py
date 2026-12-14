@@ -23,6 +23,9 @@ for path in sorted(bundle.rglob("*")):
     # The Safe C add-on (stage 65) ships stripped in its own archive, never in this bundle's.
     if (bundle / "libexec" / "safe-c") in path.parents:
         continue
+    # So does the cosmo add-on (stage 66): upstream cosmocc binaries, never in this bundle's archive.
+    if (bundle / "libexec" / "cosmocc") in path.parents:
+        continue
     try:
         module = preservation.inventory.native(path)
     except (ValueError, OSError) as error:

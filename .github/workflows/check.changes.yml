@@ -11,6 +11,9 @@ name: Classify changes
       safe_c:
         description: "The Safe C add-on's inputs changed (safe-c pin, stage 65, src/safe-c/, its verify files and job)"
         value: ${{ jobs.changes.outputs.safe_c }}
+      cosmo:
+        description: "The cosmo add-on's inputs changed (COSMO* pins, stage 66, src/cosmo/, its patch, verify files and job)"
+        value: ${{ jobs.changes.outputs.cosmo }}
 
 permissions:
   contents: read
@@ -23,6 +26,7 @@ jobs:
       full: ${{ steps.diff.outputs.full }}
       bazel: ${{ steps.diff.outputs.bazel }}
       safe_c: ${{ steps.diff.outputs.safe_c }}
+      cosmo: ${{ steps.diff.outputs.cosmo }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

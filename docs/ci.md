@@ -49,6 +49,16 @@ so other native changes do not select it. Its own paths alone skip the native ma
 releases its caches use the scopes above with a `-safe-c` suffix.
 Details: [Safe C add-on](safe-c.md).
 
+The cosmo add-on job (`job.cosmo.yml`) repackages and verifies `…-cosmo.tar.xz` on the same three
+pools when the classifier's `cosmo` output selects it (stage 66, `src/cosmo/`,
+`src/patches/cosmocc/`, its fixtures, verify and sources scripts, its job, `COSMO*_` pins in
+`versions.env`, and the shared `build.sh`, `vars.sh`, `scripts/lib/`, `verify/checks.sh`), on main
+pushes that change those, and on releases, where publication waits for it. It builds no compiler: it
+pairs the add-on with `COSMO_PAIR_BUNDLE` (or, on a release, that release's bundle). linux-amd64 also
+re-fetches every pinned corresponding source; a release publishes them as
+`…-cosmo-sources.tar.xz`. Its own paths alone skip the native matrix; its download cache uses a
+`-cosmo` scope suffix. Details: [Cosmo add-on](cosmo.md).
+
 Main and release builds include the sanitizer add-ons (asan, tsan, msan) and the cfi
 add-on; PR builds omit them. Releases
 also run fast checks before building, and require action E2E success before
