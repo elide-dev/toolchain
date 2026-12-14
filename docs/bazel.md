@@ -81,8 +81,15 @@ sandboxed and remote actions do not depend on where the bundle was extracted.
 ThinLTO and the bundle's fat-LTO archives: see [Bazel in the reference](reference.md#use). Index-only
 links keep the archives' native code; in-process links (for example `-flto=thin` in `copts` and
 `linkopts`) use their bitcode. `ld64.lld` has no index-only mode, so on macOS use
-`copts`/`linkopts = ["-flto=thin"]` for an in-process ThinLTO link; `thin_lto` is not defined
-there and Bazel ignores it.
+`copts`/`linkopts = ["-flto=thin"]` for an in-process ThinLTO link (darwin archives are pure
+ThinLTO bitcode, and the bundle's clang and `ld64.lld` link them in process). The toolchain cannot
+offer `thin_lto` there: Bazel turns that feature into an index-only link, so it is not defined
+and Bazel ignores it.
+
+Shared libraries of `cc_library` deps (a `cc_test` links them dynamically) are found through an
+rpath relative to the binary: `$ORIGIN/...` on Linux, `@loader_path/...` on macOS, where each
+dylib is also linked with the install name `@rpath/<solib name>` (ld64 would otherwise record
+its `bazel-out` path) and `-headerpad_max_install_names`. musl links have no shared libraries.
 
 Control-flow markers (CET on x86_64, BTI on aarch64) come from the bundle, not from the Bazel
 rules: see [Control-flow hardening](reference.md#control-flow-hardening). Use
@@ -117,7 +124,8 @@ path: a change under `bzl/` alone runs the fast checks and the Bazel job, not th
 triple of the host bundle and runs `check.sh`, which:
 
 - runs each binary;
-- checks that a ThinLTO compile emits LLVM bitcode;
+- checks that a ThinLTO compile emits LLVM bitcode (raw, or the wrapper clang emits for
+  Darwin targets);
 - checks that an object compiled with `-fcf-protection=full` (x86_64) or
   `-mbranch-protection=standard` (aarch64) carries the note, so the next check cannot pass
   vacuously;
@@ -138,7 +146,10 @@ cd bzl/tests && bazelisk test //...
 
 The first run downloads and extracts one bundle (about 1 GB). `thin_lto_link_test` (an
 analysis test) checks the action arguments: `-flto=thin` and `thinlto-index-only` on the
-index-only link, neither `-flto=thin` nor a fat-LTO option on the final native link.
+index-only link, neither `-flto=thin` nor a fat-LTO option on the final native link. `linux_rpath_test`, `darwin_rpath_test` and `darwin_install_name_test` check the
+runtime search path and install name arguments on the link actions; each runs on its own host OS
+only. The note parser (`bzl/tests/cf_note.sh`) has a unit test,
+`tests/unit/bzl-cf-note.test.sh`, that covers the readelf spellings.
 
 `bzl/tests/MODULE.bazel.lock` is committed: it records the hash of every Bazel Central
 Registry file the test workspace resolves, and Bazel refuses a registry file that does not

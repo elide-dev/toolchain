@@ -184,18 +184,39 @@ def _impl(ctx):
         # Linux: libc++, libc++abi and libunwind are static archives of the bundle (the cfg links
         # them statically); declaring them makes them explicit link inputs.
         feature(name = "static_link_cpp_runtimes", enabled = linux),
-    ] + ([
-        # Bazel's built-in rpath feature switches cc_test to $EXEC_ORIGIN (which glibc and musl
-        # do not expand) when static_link_cpp_runtimes is on; always use $ORIGIN on Linux.
+        # Runtime search path for the deps' shared libraries (cc_test links them dynamically):
+        # relative to the binary, so it holds in the output tree, the sandbox and runfiles.
+        # Bazel's built-in feature uses $EXEC_ORIGIN for cc_test when static_link_cpp_runtimes
+        # is on (neither glibc nor musl expands it) and does not know macOS's @loader_path.
         feature(name = "runtime_library_search_directories", enabled = True, flag_sets = [flag_set(
             actions = _LINK + _LTO_INDEX,
             flag_groups = [flag_group(
                 iterate_over = "runtime_library_search_directories",
                 expand_if_available = "runtime_library_search_directories",
-                flag_groups = [flag_group(flags = ["-Xlinker", "-rpath", "-Xlinker", "$ORIGIN/%{runtime_library_search_directories}"])],
+                flag_groups = [flag_group(flags = [
+                    "-Xlinker",
+                    "-rpath",
+                    "-Xlinker",
+                    ("$ORIGIN/" if linux else "@loader_path/") + "%{runtime_library_search_directories}",
+                ])],
             )],
         )]),
-    ] if linux else []) + [
+    ] + ([] if linux else [
+        # macOS records a dylib's install name in every binary that links it, and ld64 defaults
+        # it to the -o path (bazel-out/...), which does not exist where the binary runs. Name it
+        # @rpath/<solib name>, as Linux's soname, so the rpath above finds it; leave header room
+        # for install_name_tool.
+        feature(name = "set_install_name", enabled = True, flag_sets = [flag_set(
+            actions = [ACTION_NAMES.cpp_link_dynamic_library, ACTION_NAMES.cpp_link_nodeps_dynamic_library],
+            flag_groups = [flag_group(
+                flags = ["-Xlinker", "-install_name", "-Xlinker", "@rpath/%{runtime_solib_name}"],
+                expand_if_available = "runtime_solib_name",
+            )],
+        )]),
+        feature(name = "headerpad", enabled = True, flag_sets = [
+            _flags(_LINK + _LTO_INDEX, ["-Wl,-headerpad_max_install_names"]),
+        ]),
+    ]) + [
         # musl executables link -static, as everywhere in this toolchain.
         feature(name = "fully_static_link", enabled = ctx.attr.static_executables, flag_sets = [
             _flags(_EXECUTABLE_LINK, ["-static"]),

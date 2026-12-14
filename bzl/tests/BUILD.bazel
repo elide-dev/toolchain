@@ -9,7 +9,7 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":defs.bzl", "for_platform")
-load(":lto_test.bzl", "thin_lto_link_test")
+load(":lto_test.bzl", "link_args_test", "thin_lto_link_test")
 
 # The control-flow note is required of a gnu executable when the bundle's own Scrt1.o carries
 # it (marked startup objects, #78): check.sh reads that file, so the gate follows the bundle,
@@ -58,8 +58,9 @@ cc_binary(
     copts = CF_FLAG,
 )
 
-# Linux: Bazel's distributed ThinLTO (the thin_lto feature). darwin has no index-only link:
-# in-process ThinLTO through copts and linkopts.
+# Linux: Bazel's distributed ThinLTO (the thin_lto feature). darwin: in-process ThinLTO through
+# copts and linkopts. The toolchain cannot define thin_lto there: Bazel turns that feature into
+# an index-only link, and ld64.lld has none (docs/bazel.md).
 DARWIN_LTO = select({
     "@platforms//os:macos": ["-flto=thin"],
     "//conditions:default": [],
@@ -118,6 +119,29 @@ cc_test(
     deps = [":greeting"],
 )
 
+# The test binary finds libgreeting at run time: an rpath relative to the binary, and on macOS
+# an @rpath install name for the dylib (ld64 otherwise records its bazel-out path).
+link_args_test(
+    name = "linux_rpath_test",
+    target_compatible_with = ["@platforms//os:linux"],
+    target_under_test = ":host_default_test",
+    want = ["$ORIGIN/_solib_"],
+)
+
+link_args_test(
+    name = "darwin_rpath_test",
+    target_compatible_with = ["@platforms//os:macos"],
+    target_under_test = ":host_default_test",
+    want = ["@loader_path/_solib_", "-headerpad_max_install_names"],
+)
+
+link_args_test(
+    name = "darwin_install_name_test",
+    target_compatible_with = ["@platforms//os:macos"],
+    target_under_test = ":greeting",
+    want = ["-install_name", "@rpath/liblibgreeting.so", "-headerpad_max_install_names"],
+)
+
 [
     for_platform(
         name = triple + "-" + target,
@@ -144,6 +168,7 @@ cc_test(
             "$(rootpaths :{}-hello_cc_thin_lto)".format(triple),
         ],
         data = [
+            "cf_note.sh",
             "@elide_toolchain_bundles//:bin/llvm-readelf",
             "@elide_toolchain_bundles//:bin/llvm-readobj",
         ] + ([CF_REFERENCE[triple]] if triple in CF_REFERENCE else []) + [":{}-{}".format(triple, t) for t in ("cf_probe_obj", "lto_probe_obj", "hello_c", "hello_cc", "hello_cc_thin_lto")],

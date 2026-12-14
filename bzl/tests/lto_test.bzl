@@ -39,3 +39,22 @@ def _thin_lto_link_test_impl(ctx):
     return analysistest.end(env)
 
 thin_lto_link_test = analysistest.make(_thin_lto_link_test_impl)
+
+def _link_args_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    links = [a for a in analysistest.target_actions(env) if a.mnemonic == "CppLink"]
+    asserts.true(env, len(links) > 0, "no CppLink action")
+    argv = [arg for a in links for arg in a.argv]
+    for want in ctx.attr.want:
+        asserts.true(
+            env,
+            len([a for a in argv if want in a]) > 0,
+            "no link argument contains {}: {}".format(repr(want), argv),
+        )
+    return analysistest.end(env)
+
+# The link arguments of target_under_test's CppLink actions include each `want` substring.
+link_args_test = analysistest.make(
+    _link_args_test_impl,
+    attrs = {"want": attr.string_list(mandatory = True)},
+)

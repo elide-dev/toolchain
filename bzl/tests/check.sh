@@ -16,16 +16,15 @@ case "$triple" in
   *) features=() ;;
 esac
 
+# shellcheck source=bzl/tests/cf_note.sh
+source "$(dirname "$0")/cf_note.sh"
+
 has_note() {
-  local notes f
-  notes=$("$readelf" -n "$1" 2>/dev/null | grep -E '(x86|AArch64) feature:' || true)
-  for f in "${features[@]}"; do
-    [[ "$notes" =~ (^|[^A-Z])$f([^A-Z]|$) ]] || return 1
-  done
+  cf_note_has "$("$readelf" -n "$1" 2>/dev/null || true)" "${features[@]}"
 }
 
 # The ThinLTO compile emits bitcode, not a native object.
-[ "$(head -c 2 "$lto_probe")" = BC ] || fail "$lto_probe is not LLVM bitcode: thin_lto did not reach the compile"
+is_bitcode "$lto_probe" || fail "$lto_probe is not LLVM bitcode: thin_lto did not reach the compile"
 echo "ok: thin_lto object is bitcode"
 
 if [ "${#features[@]}" -gt 0 ]; then
