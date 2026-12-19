@@ -93,8 +93,8 @@ cmake_target() {
     -DCMAKE_INSTALL_PREFIX="$prefix"
     -DCMAKE_INSTALL_LIBDIR=lib
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-    -DCMAKE_C_FLAGS="$cflags"
-    -DCMAKE_CXX_FLAGS="$cflags"
+    -DCMAKE_C_FLAGS="$cflags${CMAKE_EXTRA_C_FLAGS:+ $CMAKE_EXTRA_C_FLAGS}"
+    -DCMAKE_CXX_FLAGS="$cflags${CMAKE_EXTRA_CXX_FLAGS:+ $CMAKE_EXTRA_CXX_FLAGS}"
     # Assembly sources read the hardening macros (__CET__, __ARM_FEATURE_BTI_DEFAULT) to emit
     # their landing pads and GNU property note; without the flag their objects drop the marker.
     -DCMAKE_ASM_FLAGS="$(hardening_flags "$t")"

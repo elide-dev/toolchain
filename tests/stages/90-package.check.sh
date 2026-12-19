@@ -23,6 +23,12 @@ if component_enabled libjpeg-turbo; then
   assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/libjpeg-turbo/LICENSE.md"
   assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/libjpeg-turbo/README.ijg"
 fi
+if component_enabled openblas; then
+  assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/openblas/LICENSE"
+  assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/openblas/LICENSE.lapack-netlib"
+  assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/openblas/LICENSE.lapacke"
+  assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/openblas/GotoBLAS_00License.txt"
+fi
 assert_eq "$(tar -xJOf "$a" "$TOOLCHAIN_NAME/rustversion")" "$(cat "$ROOT_DIR/rustversion")" "packaged Rust toolchain pin matches"
 assert_contains "$listing" "$TOOLCHAIN_NAME/bin/wasm-ld"
 for t in $WASM_TARGETS; do

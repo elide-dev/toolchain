@@ -25,6 +25,7 @@ for c in "${COMPONENTS[@]}"; do
 done
 assert_eq "$(component_link zstd)" "HAVE_ZSTD|-lzstd"
 assert_eq "$(component_link libjpeg-turbo)" "HAVE_LIBJPEG|-ljpeg"
+assert_eq "$(component_link openblas)" "HAVE_OPENBLAS|-lopenblas -lm -lpthread"
 assert_eq "$(target_prefix x86_64-unknown-linux-gnu)" "$BUNDLE_DIR/sysroot/x86_64-unknown-linux-gnu/usr"
 
 # stage_source: copy without .git, apply patches, never touch the original
