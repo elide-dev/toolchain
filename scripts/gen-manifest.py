@@ -179,6 +179,21 @@ def features(env, host_os, triples):
     if host_os == "linux" and yes("LLVM_DEDUBB"):
         f["dedubb"] = {"codegen": True, "directives": "generate_propeller_profiles --dedubb_profile",
                        "source": "chaitanyaupp18/DeduBB@07d730d"}
+    if yes("BUILD_FLANG", "no"):
+        major = env["LLVM_VERSION"].split(".")[0]
+        if host_os == "linux":
+            rt_targets = [t for t in triples if t.endswith("-linux-gnu")]
+            runtimes = {t: f"lib/clang/{major}/lib/{t}/libflang_rt.runtime.a" for t in rt_targets}
+        else:
+            rt_targets = list(triples)
+            runtimes = {t: f"lib/clang/{major}/lib/darwin/libflang_rt.runtime.a" for t in rt_targets}
+        f["flang"] = {
+            "tool": "bin/flang",
+            "version": env["LLVM_VERSION"],
+            "modules": "include/flang",
+            "runtimeTargets": rt_targets,
+            "runtimes": runtimes,
+        }
     return f
 
 
@@ -271,6 +286,12 @@ def sbom(env):
         "purl": purl(urls["llvm"], "llvm", llvm["version"], llvm["revision"]) + "#clang-tools-extra/clangd",
         "licenses": [{"expression": "Apache-2.0 WITH LLVM-exception"}],
     })
+    if yes("BUILD_FLANG", "no"):
+        comps.append({
+            "type": "application", "name": "flang", "version": llvm["version"],
+            "purl": purl(urls["llvm"], "llvm", llvm["version"], llvm["revision"]) + "#flang",
+            "licenses": [{"expression": "Apache-2.0 WITH LLVM-exception"}],
+        })
     comps.append({
         "type": "application", "name": "rust", "version": m["rust"]["version"],
         "purl": f"pkg:github/rust-lang/rust@{m['rust']['revision']}",

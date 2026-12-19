@@ -28,6 +28,27 @@ render_cfg() {
   esac
 }
 
+render_flang_cfg() {
+  local t="$1"
+  case "$(triple_os "$t")" in
+    linux)
+      printf '%s\n' \
+        "--target=$t" \
+        "--sysroot=<CFGDIR>/../sysroot/$t" \
+        "-rtlib=compiler-rt" \
+        "-fuse-ld=lld" \
+        "-L<CFGDIR>/../lib/$t"
+      ;;
+    darwin)
+      printf '%s\n' \
+        "--target=$(triple_cpu "$t")-apple-macos$MACOS_MIN" \
+        "-mmacosx-version-min=$MACOS_MIN" \
+        "-L<CFGDIR>/../sysroot/$t/usr/lib" \
+        "-fuse-ld=lld"
+      ;;
+  esac
+}
+
 render_toolchain_cmake() {
   local t="$1"
   cat <<EOF
@@ -78,6 +99,10 @@ install_frontends() {
     render_cfg "$t" > "$prefix/bin/$t.cfg"
     ln -sfn clang "$prefix/bin/$t-clang"
     ln -sfn clang++ "$prefix/bin/$t-clang++"
+    if [ -x "$prefix/bin/flang" ] && [ "$(triple_libc "$t")" != musl ]; then
+      render_flang_cfg "$t" > "$prefix/bin/$t-flang.cfg"
+      ln -sfn flang "$prefix/bin/$t-flang"
+    fi
     render_toolchain_cmake "$t" > "$prefix/share/elide-toolchain/cmake/$t.cmake"
     if [ "$(triple_libc "$t")" = musl ]; then install_musl_shims "$prefix" "$t"; fi
     install_sanitizer_frontends "$prefix" "$t"

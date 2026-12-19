@@ -36,6 +36,9 @@ assert_eq "$(q 'd["features"]["fatLto"]["driverDefault"], d["features"]["fatLto"
 assert_eq "$(q 'all("-linux-" in t for t in d["features"]["fatLto"]["targets"])')" "True"
 assert_eq "$(q '" ".join(d["features"]["wasm"]["targets"]), d["features"]["wasm"]["linker"], d["features"]["wasm"]["sysroot"]')" "$WASM_TARGETS bin/wasm-ld external"
 assert_eq "$(q 'd["features"]["wasm"]["builtins"]["wasm32-unknown-wasip1"]')" "lib/clang/$LLVM_MAJOR/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a"
+assert_eq "$(q '"flang" in d["features"]')" "False" "flang feature omitted when BUILD_FLANG=no"
+assert_eq "$(BUILD_FLANG=yes python3 "$ROOT_DIR/scripts/gen-manifest.py" manifest | python3 -c 'import json,sys; f=json.load(sys.stdin)["features"]["flang"]; print(f["tool"], f["modules"], f["runtimes"]["x86_64-unknown-linux-gnu"])')" "bin/flang include/flang lib/clang/$LLVM_MAJOR/lib/x86_64-unknown-linux-gnu/libflang_rt.runtime.a"
+assert_eq "$(BUILD_FLANG=yes ELIDE_HOST_OS=darwin ELIDE_HOST_ARCH=arm64 ALL_TARGETS=arm64-apple-darwin HOST_OS=darwin HOST_ARCH=arm64 python3 "$ROOT_DIR/scripts/gen-manifest.py" manifest | python3 -c 'import json,sys; f=json.load(sys.stdin)["features"]["flang"]; print(f["tool"], f["modules"], f["runtimes"]["arm64-apple-darwin"])')" "bin/flang include/flang lib/clang/$LLVM_MAJOR/lib/darwin/libflang_rt.runtime.a"
 assert_eq "$(BUILD_PROPELLER=no LLVM_DEDUBB=no MUSL_USE_MIMALLOC=no python3 "$ROOT_DIR/scripts/gen-manifest.py" manifest | python3 -c 'import json,sys; f=json.load(sys.stdin)["features"]; print("propeller" in f, "dedubb" in f, f["elideallocShim"]["backends"]["x86_64-unknown-linux-musl"])')" "False False forward"
 
 s="$(python3 "$ROOT_DIR/scripts/gen-manifest.py" sbom)"
@@ -45,6 +48,7 @@ assert_eq "$(printf '%s' "$s" | python3 -c 'import json,sys; c=next(c for c in j
 assert_eq "$(printf '%s' "$s" | python3 -c 'import json,sys; c=next(c for c in json.load(sys.stdin)["components"] if c["name"]=="openblas"); print(c["version"], c["purl"], c["licenses"][0]["expression"])')" "$OPENBLAS_VERSION pkg:github/openmathlib/openblas@v$OPENBLAS_VERSION BSD-3-Clause AND BSD-3-Clause-Open-MPI"
 assert_eq "$(printf '%s' "$s" | python3 -c 'import json,sys; c=next(c for c in json.load(sys.stdin)["components"] if c["name"]=="rust"); print(c["version"], c["purl"])')" "$RUST_VERSION pkg:github/rust-lang/rust@$RUST_REV"
 assert_eq "$(printf '%s' "$s" | python3 -c 'import json,sys; c=next(c for c in json.load(sys.stdin)["components"] if c["name"]=="clangd"); print(c["version"], c["licenses"][0]["expression"])')" "$LLVM_VERSION Apache-2.0 WITH LLVM-exception"
+assert_eq "$(BUILD_FLANG=yes python3 "$ROOT_DIR/scripts/gen-manifest.py" sbom | python3 -c 'import json,sys; c=next(c for c in json.load(sys.stdin)["components"] if c["name"]=="flang"); print(c["version"], c["licenses"][0]["expression"])')" "$LLVM_VERSION Apache-2.0 WITH LLVM-exception"
 
 ELIDE_HOST_OS=darwin ELIDE_HOST_ARCH=arm64 ALL_TARGETS=arm64-apple-darwin HOST_OS=darwin HOST_ARCH=arm64 \
   python3 "$ROOT_DIR/scripts/gen-manifest.py" sbom | python3 -c 'import json,sys; n={c["name"] for c in json.load(sys.stdin)["components"]}; assert "glibc" not in n and "musl" not in n' \

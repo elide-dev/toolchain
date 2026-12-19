@@ -29,6 +29,22 @@ if component_enabled openblas; then
   assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/openblas/LICENSE.lapacke"
   assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/openblas/GotoBLAS_00License.txt"
 fi
+if is_yes "${BUILD_FLANG:-no}"; then
+  if [ "$HOST_OS" = linux ]; then
+    flang_t="$(bundle_triple_for_libc gnu)"
+    flang_rt_sub="$flang_t"
+  else
+    flang_t="$ALL_TARGETS"
+    flang_rt_sub="darwin"
+  fi
+  assert_ok grep -Fxq "$TOOLCHAIN_NAME/bin/flang" <<< "$listing"
+  assert_contains "$listing" "$TOOLCHAIN_NAME/bin/flang-$LLVM_MAJOR"
+  assert_contains "$listing" "$TOOLCHAIN_NAME/bin/flang-new"
+  assert_contains "$listing" "$TOOLCHAIN_NAME/bin/$flang_t-flang.cfg"
+  assert_contains "$listing" "$TOOLCHAIN_NAME/include/flang/iso_c_binding.mod"
+  assert_contains "$listing" "$TOOLCHAIN_NAME/lib/clang/$LLVM_MAJOR/lib/$flang_rt_sub/libflang_rt.runtime.a"
+  assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/llvm/flang.txt"
+fi
 assert_eq "$(tar -xJOf "$a" "$TOOLCHAIN_NAME/rustversion")" "$(cat "$ROOT_DIR/rustversion")" "packaged Rust toolchain pin matches"
 assert_contains "$listing" "$TOOLCHAIN_NAME/bin/wasm-ld"
 for t in $WASM_TARGETS; do
