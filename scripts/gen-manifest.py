@@ -167,6 +167,15 @@ def git_revision():
     return res.stdout.strip()
 
 
+def build_tools_info(env):
+    """Permissive host build tools shipped under bin/ (stage 56)."""
+    return {
+        "bmake": {"version": env["BMAKE_VERSION"], "bin": "bin/bmake", "sysPath": "share/mk"},
+        "ninja": {"version": env["NINJA_VERSION"], "bin": "bin/ninja"},
+        "pkgconf": {"version": env["PKGCONF_VERSION"], "bin": "bin/pkgconf"},
+    }
+
+
 def manifest(env):
     host_os, host_arch = os.environ["HOST_OS"], os.environ["HOST_ARCH"]
     triples = os.environ["ALL_TARGETS"].split()
@@ -186,6 +195,7 @@ def manifest(env):
         "enabledComponents": os.environ.get("ENABLED_COMPONENTS", "").split(),
         "components": components(env, host_os),
         "rust": rust_info(env, host_os, host_arch, triples),
+        "buildTools": build_tools_info(env),
         "cflagsProfile": f"{host_os}-{host_arch}",
         "features": features(env, host_os, triples),
         **sanitizer_info(),
@@ -236,6 +246,19 @@ def sbom(env):
         "externalReferences": [{"type": "distribution", "url": "https://static.rust-lang.org/dist/"
                                 + m["rust"]["toolchain"].split("-", 1)[1] + "/"}],
     })
+    for tool_name, purl_str, license_expr, url_key in [
+        ("bmake", f"pkg:generic/bmake@{env['BMAKE_VERSION']}", "BSD-3-Clause AND BSD-2-Clause", "BMAKE_URL"),
+        ("ninja", f"pkg:github/ninja-build/ninja@v{env['NINJA_VERSION']}", "Apache-2.0 AND BSD-2-Clause AND MIT", "NINJA_URL"),
+        ("pkgconf", f"pkg:github/pkgconf/pkgconf@pkgconf-{env['PKGCONF_VERSION']}", "ISC AND BSD-4-Clause", "PKGCONF_URL"),
+    ]:
+        comps.append({
+            "type": "application",
+            "name": tool_name,
+            "version": m["buildTools"][tool_name]["version"],
+            "purl": purl_str,
+            "licenses": [{"expression": license_expr}],
+            "externalReferences": [{"type": "distribution", "url": env[url_key]}],
+        })
     return {
         "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
         "bomFormat": "CycloneDX",
