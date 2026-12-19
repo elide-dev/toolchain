@@ -19,6 +19,10 @@ assert_eq "$(printf '%s\n' "$listing" | cut -d/ -f1 | sort -u)" "$TOOLCHAIN_NAME
 for f in share/elide-toolchain/licenses/toolchain/LICENSE share/elide-toolchain/licenses/toolchain/LICENSE-APACHE share/elide-toolchain/licenses/toolchain/LICENSE-MIT share/elide-toolchain/licenses/toolchain/THIRD_PARTY.md share/elide-toolchain/licenses/llvm/LICENSE.TXT share/elide-toolchain/licenses/llvm/clang-tools-extra.txt share/elide-toolchain/licenses/rust/rustc/COPYRIGHT share/elide-toolchain/licenses/rust/cargo/LICENSE-THIRD-PARTY share/elide-toolchain/licenses/bmake/LICENSE share/elide-toolchain/licenses/bmake/NOTICE.mk share/elide-toolchain/licenses/ninja/COPYING share/elide-toolchain/licenses/ninja/LICENSE.rapidhash share/elide-toolchain/licenses/ninja/LICENSE.emhash share/elide-toolchain/licenses/pkgconf/COPYING share/elide-toolchain/licenses/pkgconf/LICENSE.getopt_long rustversion rust/bin/rustc rust/bin/cargo bin/clangd bin/bmake bin/ninja bin/pkgconf share/mk/sys.mk bin/elide-toolchain share/elide-toolchain/manifest.json share/elide-toolchain/VERSION share/elide-toolchain/sbom.cdx.json; do
   assert_contains "$listing" "$TOOLCHAIN_NAME/$f"
 done
+if component_enabled libjpeg-turbo; then
+  assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/libjpeg-turbo/LICENSE.md"
+  assert_contains "$listing" "$TOOLCHAIN_NAME/share/elide-toolchain/licenses/libjpeg-turbo/README.ijg"
+fi
 assert_eq "$(tar -xJOf "$a" "$TOOLCHAIN_NAME/rustversion")" "$(cat "$ROOT_DIR/rustversion")" "packaged Rust toolchain pin matches"
 assert_contains "$listing" "$TOOLCHAIN_NAME/bin/wasm-ld"
 for t in $WASM_TARGETS; do

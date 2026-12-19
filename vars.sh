@@ -6,6 +6,8 @@
 # Components (registry and build order: scripts/lib/components.sh)
 BUILD_ZLIB_NG=${BUILD_ZLIB_NG:-yes}
 BUILD_ZSTD=${BUILD_ZSTD:-yes}
+# libjpeg-turbo (static libjpeg API v6.2): required by Python native builds (e.g. Pillow).
+BUILD_LIBJPEG_TURBO=${BUILD_LIBJPEG_TURBO:-yes}
 # Brotli, Snappy, LZ4 and CRC32C: no Elide consumer links them (runtime's brotli is pure Rust).
 BUILD_BROTLI=${BUILD_BROTLI:-no}
 BUILD_SNAPPY=${BUILD_SNAPPY:-no}
