@@ -14,6 +14,9 @@
 #ifdef HAVE_LIBJPEG
 #include <jpeglib.h>
 #endif
+#ifdef HAVE_OPENBLAS
+#include <openblas/cblas.h>
+#endif
 #ifdef HAVE_BROTLI
 #include <brotli/decode.h>
 #endif
@@ -122,6 +125,19 @@ int main(void) {
     }
     sqlite3_close(db);
     printf("sqlite3elide %s\n", sqlite3_libversion());
+  }
+#endif
+#ifdef HAVE_OPENBLAS
+  {
+    double a[4] = {1.0, 2.0, 3.0, 4.0};
+    double b[4] = {5.0, 6.0, 7.0, 8.0};
+    double c[4] = {0.0, 0.0, 0.0, 0.0};
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, 2, 2, 2, 1.0, a, 2, b, 2, 0.0, c, 2);
+    if (c[0] != 19.0 || c[1] != 22.0 || c[2] != 43.0 || c[3] != 50.0) {
+      fprintf(stderr, "openblas: bad dgemm result\n");
+      return 1;
+    }
+    printf("openblas %s\n", openblas_get_config());
   }
 #endif
   return 0;

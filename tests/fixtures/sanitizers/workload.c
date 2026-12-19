@@ -18,6 +18,9 @@
 #ifdef HAVE_LIBJPEG
 #include <jpeglib.h>
 #endif
+#ifdef HAVE_OPENBLAS
+#include <openblas/cblas.h>
+#endif
 #ifdef HAVE_BROTLI
 #include <brotli/decode.h>
 #include <brotli/encode.h>
@@ -60,6 +63,41 @@ int main(void) {
     uLongf zl = 2 * N, zb = N;
     if (compress2(out, &zl, in, N, 6) != Z_OK || uncompress(back, &zb, out, zl) != Z_OK) zb = 0;
     rc |= check("zlib", zb);
+  }
+#endif
+#ifdef HAVE_OPENBLAS
+  {
+    /* Exercise threaded level-1 BLAS (daxpy with n >= 65536 > 10000 threshold hits legacy_exec
+       for CFI) and threaded level-3 BLAS (72^3 = 373248 > 262144 threshold hits multithread dgemm
+       for TSan) into an uninitialized malloc buffer (beta=0.0) so MSan verifies stores. */
+    openblas_set_num_threads(4);
+    const int vn = 65536;
+    double *vx = malloc((size_t)vn * sizeof(double));
+    double *vy = malloc((size_t)vn * sizeof(double));
+    const int m = 72;
+    double *a = malloc((size_t)(m * m) * sizeof(double));
+    double *b = malloc((size_t)(m * m) * sizeof(double));
+    double *c = malloc((size_t)(m * m) * sizeof(double));
+    if (!vx || !vy || !a || !b || !c) return 2;
+    for (int i = 0; i < vn; i++) {
+      vx[i] = 1.5;
+      vy[i] = 2.0;
+    }
+    cblas_daxpy(vn, 2.0, vx, 1, vy, 1);
+    for (int i = 0; i < m * m; i++) {
+      a[i] = 1.0;
+      b[i] = 2.0;
+    }
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, m, m, 1.0, a, m, b, m, 0.0, c, m);
+    int ok = vy[0] == 5.0 && vy[vn - 1] == 5.0
+        && c[0] == (double)(2 * m) && c[m * m - 1] == (double)(2 * m);
+    printf("openblas %s\n", ok ? "ok" : "MISMATCH");
+    if (!ok) rc |= 1;
+    free(vx);
+    free(vy);
+    free(a);
+    free(b);
+    free(c);
   }
 #endif
 #ifdef HAVE_ZSTD
