@@ -1,0 +1,81 @@
+name: "Job - Windows LLVM C API"
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional toolchain version (vYYYY.M.N)"
+        type: string
+        required: false
+  workflow_call:
+    inputs:
+      version:
+        description: "Optional toolchain version (vYYYY.M.N)"
+        type: string
+        default: ""
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows x64 LLVM C API
+    runs-on: windows-2025
+    timeout-minutes: 350
+    steps:
+      - name: Preserve source line endings and allow long LLVM paths
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Check the LLVM pin
+        id: pin
+        shell: bash
+        run: |
+          source versions.env
+          test "$(git rev-parse HEAD:llvm)" = "$LLVM_REV"
+          echo "revision=$LLVM_REV" >> "$GITHUB_OUTPUT"
+      # Keep enough space for static libraries and the link. Include patch inputs
+      # under clang and compiler-rt without building either project.
+      - name: Check out pinned LLVM sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: llvm/llvm-project
+          ref: ${{ steps.pin.outputs.revision }}
+          path: llvm-source
+          persist-credentials: false
+          sparse-checkout: |
+            cmake
+            llvm
+            lld
+            third-party
+            clang/lib/Driver
+            clang/tools/driver
+            clang/test/Driver
+            compiler-rt/lib/builtins/aarch64
+            compiler-rt/lib/memprof
+            compiler-rt/test/memprof
+      - name: Build and verify the extracted tools
+        shell: cmd
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          ELIDE_LLVM_SOURCE: llvm-source
+        run: |
+          for /f "usebackq delims=" %%V in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS_PATH=%%V"
+          if not defined VS_PATH exit /b 1
+          call "%VS_PATH%\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          "%ProgramFiles%\Git\bin\bash.exe" scripts/build-llvm-c-windows.sh
+      - name: Upload the verified archive and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: elide-toolchain-windows-amd64-llvm-c
+          path: dist/*-windows-amd64-llvm-c.tar.xz*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true

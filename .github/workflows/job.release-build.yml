@@ -86,6 +86,8 @@ jobs:
             test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-$platform-cosmo.tar.xz"
           done
           test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-cosmo-sources.tar.xz"
+          test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-windows-amd64-llvm-c.tar.xz"
+          test -s "dist/elide-toolchain-${GITHUB_REF_NAME#v}-windows-amd64-llvm-c.tar.xz.sha256"
       - name: Attest all release files
         uses: elide-dev/build-infra/actions/release-provenance@3eecad655ae4ed7841addfad8de7d11e1fbf33eb
         with:

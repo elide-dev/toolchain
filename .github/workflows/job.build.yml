@@ -43,6 +43,11 @@ permissions:
   contents: read
 
 jobs:
+  llvm-c-windows:
+    if: inputs.platform == 'all'
+    uses: ./.github/workflows/job.llvm-c-windows.yml
+    with:
+      version: ${{ inputs.version }}
   build:
     name: "Bundle (${{ matrix.os }}-${{ matrix.arch }})"
     # Release jobs always use the disposable pool; diagnostic selection changes only the platform.

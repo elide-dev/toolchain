@@ -35,7 +35,7 @@ Stages:
 | # | Stage | What it does |
 |---|---|---|
 | 00 | `sources` | Check submodule pins; fetch Linux kernel headers (checksummed) into each Linux sysroot (macOS: check Xcode CLT) |
-| 10 | `llvm-stage1` | Linux: the bootstrap clang/lld (not shipped), by default the pinned official LLVM release (`STAGE1_SOURCE`), else built by the host compiler. macOS: builds the full LLVM (floor 11.0) and compiler-rt directly into the bundle |
+| 10 | `llvm-stage1` | Linux: the bootstrap clang/lld (not shipped), by default the pinned official LLVM release (`STAGE1_SOURCE`), else built by the host compiler. macOS: builds the full LLVM (floor 11.0) and compiler-rt directly into the bundle, including the LLVM C API dylib |
 | 20 | `libc-gnu` | Unpack the pinned glibc 2.17 RPMs into the gnu sysroot, then rebuild its startup objects and `*_nonshared.a` from the pinned source RPM with control-flow markers (Linux) |
 | 21 | `libc-musl` | Stage-1 clang builds musl phase 1 (Linux) |
 | 30 | `runtimes` | compiler-rt, libunwind, libc++abi, libc++ per Linux triple, as fat ThinLTO archives; the memprof runtime for x86_64 gnu. On both OSes, compiler-rt builtins for each `WASM_TARGETS` triple, freestanding (no WASI sysroot) |
@@ -51,6 +51,11 @@ Stages:
 | 66 | `cosmo` | With `BUILD_COSMO=yes` only: repackage the pinned cosmocc with superconfigure's GCC/binutils, the clang wrapper and `src/patches/cosmocc`, with its front-ends, packaged as `…-cosmo.tar.xz` (no compiler build; [cosmo add-on](cosmo.md)) |
 | 90 | `package` | Helper CLI, cfgs, shims, CMake files, manifest and SBOM; strip; `tar -cJf` plus `.sha256`; one archive per sanitizer add-on |
 | 95 | `verify` | Run every check (see Verification) against a fresh extraction of the archive |
+
+The Windows LLVM C API archive has a separate build on a Windows runner in
+`job.llvm-c-windows.yml`. It uses the same pinned LLVM sources and verifies the
+extracted DLL against the shared [C API seam](../seam/llvm-c/README.md).
+Release builds include the Windows archive in the provenance and checksum checks.
 
 **`vars.sh` toggles** (each may also be set in the environment):
 
