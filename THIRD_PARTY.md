@@ -18,6 +18,10 @@ the separate `-safe-c` add-on, which ships its `LICENSE.TXT` under `share/safe-c
 Cosmopolitan (see below; only in the separate `-cosmo` add-on),
 the official Rust toolchain binaries (Apache-2.0 OR MIT, with the third-party
 notices shipped under `share/elide-toolchain/licenses/rust/`),
+host build tools built from pinned upstream source tarballs (stage 56: NetBSD `bmake` under
+BSD-3-Clause with BSD-2-Clause `mk/` macros, `ninja` under Apache-2.0 with vendored BSD-2-Clause
+`rapidhash` and MIT `emhash`, and `pkgconf` under ISC with NetBSD BSD-4-Clause `getopt_long.c`;
+upstream notices shipped under `share/elide-toolchain/licenses/{bmake,ninja,pkgconf}/`),
 glibc (LGPL and associated notices), Linux UAPI headers (file-specific syscall
 exceptions), and the libraries selected in `versions.env`. Consult each pinned
 upstream source for the authoritative terms, including optional components and

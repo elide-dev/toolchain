@@ -26,6 +26,7 @@ STAGES=(
   45-propeller
   50-components
   55-rust
+  56-build-tools
   60-sanitizer-addons
   65-safe-c
   66-cosmo
@@ -47,7 +48,7 @@ Usage: ./build.sh [options]
 
 Stages: 00-sources 10-llvm-stage1 20-libc-gnu 21-libc-musl 30-runtimes 31-sanitizer-runtimes
         35-mimalloc 36-llvm-deps 40-llvm-stage2 45-propeller 50-components 55-rust
-        60-sanitizer-addons 65-safe-c 66-cosmo 90-package 95-verify
+        56-build-tools 60-sanitizer-addons 65-safe-c 66-cosmo 90-package 95-verify
 EOF
 }
 
