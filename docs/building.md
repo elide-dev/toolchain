@@ -47,6 +47,7 @@ Stages:
 | 50 | `components` | Build each enabled component per triple with the bundle's own `<triple>-clang`, installing `.pc` files |
 | 55 | `rust` | Download the official Rust toolchain named by `rustversion` (checksummed: rustc and cargo for the host, std for every bundle triple) and install it unmodified under `rust/`, without docs |
 | 56 | `build-tools` | Build permissive host build tools (`bmake` with relocatable `share/mk`, `ninja`, `pkgconf`) from pinned upstream tarballs using the bundle's own host compiler |
+| 57 | `flang` | With `BUILD_FLANG=yes` only: build LLVM Flang (`bin/flang-<major>`, `flang`, `flang-new`), flattened intrinsic `.mod` files (`include/flang/`), and static `libflang_rt.runtime.a` from the pinned `llvm` submodule |
 | 60 | `sanitizer-addons` | With `BUILD_SANITIZER_VARIANTS=yes`: per sanitizer (asan/tsan/msan, gnu) and for cfi (x86_64 gnu and musl), instrumented libc++ and components and the `sysroot/<triple>+<san>` farm |
 | 65 | `safe-c` | With `BUILD_SAFE_C=yes` only: the Safe C add-on's clang from the `safe-c` submodule (MLIR + ClangIR), compiled with the released bundle `SAFE_C_BUILD_BUNDLE` (Linux) or Xcode (macOS), with its front-ends, packaged as `…-safe-c.tar.xz`; see [Safe C add-on](safe-c.md) |
 | 66 | `cosmo` | With `BUILD_COSMO=yes` only: repackage the pinned cosmocc with superconfigure's GCC/binutils, the clang wrapper and `src/patches/cosmocc`, with its front-ends, packaged as `…-cosmo.tar.xz` (no compiler build; [cosmo add-on](cosmo.md)) |
@@ -57,7 +58,7 @@ Stages:
 
 - Components: `BUILD_ZLIB_NG`, `BUILD_ZSTD`, `BUILD_LIBJPEG_TURBO`, `BUILD_OPENBLAS`, `BUILD_BROTLI`, `BUILD_SNAPPY`, `BUILD_LZ4`, `BUILD_CRC32C`, `BUILD_AWS_LC`, `BUILD_SQLITE3ELIDE` (default yes); `BUILD_OPENSSL`, `BUILD_ZLIB`, `BUILD_SQLITE`, `BUILD_SQLCIPHER`, `BUILD_CAPNP`, `BUILD_HIREDIS`, `BUILD_LEVELDB` (default no).
 - musl: `MUSL_USE_MIMALLOC`, `MUSL_USE_LTO`. mimalloc: `MIMALLOC_SECURE`, `MIMALLOC_GUARDED`.
-- LLVM features: `LLVM_DEDUBB` (DeduBB patch, default yes), `BUILD_PROPELLER` (stage 45, default yes).
+- LLVM features: `LLVM_DEDUBB` (DeduBB patch, default yes), `BUILD_PROPELLER` (stage 45, default yes), `BUILD_FLANG` (stage 57 LLVM Flang + static `flang-rt`, default no).
 - `USE_CCACHE`, `USE_SCCACHE`, `STAGE1_SOURCE` (see Build speed), `REQUIRE_CONTAINER_CHECKS` (fail instead of skip when docker is missing), `REQUIRE_LBR` (fail instead of skip when the live Propeller check finds no LBR/SPE).
 - Local patches live in `src/patches/<component>/`. Stage 00 un-applies them before its clean-submodule check, and the stages that build a component apply them again.
 - Sanitizers: `BUILD_SANITIZERS` (runtimes and libFuzzer in the bundle, default yes), `BUILD_SANITIZER_VARIANTS` (add-on archives, default no; CI sets yes on push to `main` and on release).
