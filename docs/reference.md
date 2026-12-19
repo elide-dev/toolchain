@@ -246,6 +246,7 @@ A CFI link takes the base bundle's fat-LTO archives (the allocators, glibc or mu
 elide-toolchain/
   bin/
     clang clang++ clang-cpp clangd ld.lld lld wasm-ld llvm-ar llvm-nm llvm-ranlib llvm-objcopy llvm-strip ...
+    bmake ninja pkgconf                   # permissive host build drivers (stage 56)
     llvm-bolt perf2bolt merge-fdata llvm-profgen llvm-profdata llvm-dwarfdump llvm-dwp   (Linux)
     generate_propeller_profiles           # Propeller layout profiles + DeduBB directives (Linux)
     elide-toolchain                       # helper CLI (POSIX sh)
@@ -273,6 +274,7 @@ elide-toolchain/
     <arch>-unknown-linux-gnu/usr/{include,lib}    # glibc 2.17, kernel headers, components, libmimalloc.a
     <every sysroot>/usr/lib/libelidealloc-shim.a, usr/include/elidealloc-shim.h
     <arch>-apple-darwin/usr/{include,lib}         # macOS component overlay (no SDK)
+  share/mk/                               # bmake system rules (sys.mk, resolved via @EXEDIR@/../share/mk)
   share/elide-toolchain/
     manifest.json
     sbom.cdx.json
@@ -288,7 +290,7 @@ The [cosmo add-on](cosmo.md) (`…-<os>-<arch>-cosmo.tar.xz`, every platform; `e
 
 A sanitizer add-on adds `lib/<triple>/<san>/` (instrumented libc++), `sysroot/<triple>+<san>/`, `include/<triple>/asan/` (asan) and `share/elide-toolchain/sanitizers/{<triple>-<san>.addon.cfg,<san>.addon.json}`; the cfi add-on has the same shape with `<san>` = `cfi` (no `include/`, and the farm keeps the main bundle's allocator archives).
 
-`manifest.json` records the version, revision, host floors (`glibcFloor`, `march`), per-target libc and march/mtune, component versions, `llvmMajor`, the cflags profile, and `features` (Propeller tool and pin, DeduBB, MemProf runtime targets and backports, shim ABI and per-triple backend, and `fatLto`: the Linux targets whose driver passes `--fat-lto-objects` on `-flto` links, plus the explicit link flag and opt-out; `wasm`: the WebAssembly triples, their builtins archives and `wasm-ld`, with `sysroot` set to `external`).
+`manifest.json` records the version, revision, host floors (`glibcFloor`, `march`), per-target libc and march/mtune, component versions, `llvmMajor`, `rust`, `buildTools` (`bmake`, `ninja`, `pkgconf` versions and relative paths), the cflags profile, and `features` (Propeller tool and pin, DeduBB, MemProf runtime targets and backports, shim ABI and per-triple backend, and `fatLto`: the Linux targets whose driver passes `--fat-lto-objects` on `-flto` links, plus the explicit link flag and opt-out; `wasm`: the WebAssembly triples, their builtins archives and `wasm-ld`, with `sysroot` set to `external`).
 
 ## Migrating from musl-toolchain
 
