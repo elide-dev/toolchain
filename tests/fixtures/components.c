@@ -11,6 +11,9 @@
 #ifdef HAVE_ZSTD
 #include <zstd.h>
 #endif
+#ifdef HAVE_LIBJPEG
+#include <jpeglib.h>
+#endif
 #ifdef HAVE_BROTLI
 #include <brotli/decode.h>
 #endif
@@ -41,6 +44,49 @@ int main(void) {
 #endif
 #ifdef HAVE_ZSTD
   printf("zstd %u\n", ZSTD_versionNumber());
+#endif
+#ifdef HAVE_LIBJPEG
+  {
+    unsigned char rgb[8 * 8 * 3];
+    unsigned char *jpg = NULL;
+    unsigned long jpg_size = 0;
+    struct jpeg_compress_struct cinfo;
+    struct jpeg_decompress_struct dinfo;
+    struct jpeg_error_mgr cjerr, djerr;
+    for (size_t i = 0; i < sizeof(rgb); i++) rgb[i] = (unsigned char)((i * 37) & 0xff);
+    cinfo.err = jpeg_std_error(&cjerr);
+    jpeg_create_compress(&cinfo);
+    jpeg_mem_dest(&cinfo, &jpg, &jpg_size);
+    cinfo.image_width = 8;
+    cinfo.image_height = 8;
+    cinfo.input_components = 3;
+    cinfo.in_color_space = JCS_RGB;
+    jpeg_set_defaults(&cinfo);
+    jpeg_start_compress(&cinfo, TRUE);
+    while (cinfo.next_scanline < cinfo.image_height) {
+      JSAMPROW row = &rgb[cinfo.next_scanline * 8 * 3];
+      jpeg_write_scanlines(&cinfo, &row, 1);
+    }
+    jpeg_finish_compress(&cinfo);
+    jpeg_destroy_compress(&cinfo);
+    if (!jpg || jpg_size == 0) { fprintf(stderr, "libjpeg: empty encode\n"); return 1; }
+    dinfo.err = jpeg_std_error(&djerr);
+    jpeg_create_decompress(&dinfo);
+    jpeg_mem_src(&dinfo, jpg, jpg_size);
+    jpeg_read_header(&dinfo, TRUE);
+    jpeg_start_decompress(&dinfo);
+    unsigned char decoded[8 * 8 * 3];
+    while (dinfo.output_scanline < dinfo.output_height) {
+      JSAMPROW row = &decoded[dinfo.output_scanline * 8 * 3];
+      jpeg_read_scanlines(&dinfo, &row, 1);
+    }
+    int ok = dinfo.output_width == 8 && dinfo.output_height == 8;
+    jpeg_finish_decompress(&dinfo);
+    jpeg_destroy_decompress(&dinfo);
+    free(jpg);
+    if (!ok) { fprintf(stderr, "libjpeg: bad decode dimensions\n"); return 1; }
+    printf("libjpeg %d (%lu bytes)\n", JPEG_LIB_VERSION, jpg_size);
+  }
 #endif
 #ifdef HAVE_BROTLI
   printf("brotli %u\n", BrotliDecoderVersion());

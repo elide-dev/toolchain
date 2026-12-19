@@ -61,6 +61,7 @@ def component_info(env, path):
 def components(env, host_os):
     # safe-c is the Safe C add-on's source (stage 65, its own archive and metadata), not in this bundle.
     comps = {p: component_info(env, p) for p in submodules() if p != "safe-c"}
+    comps["libjpeg-turbo"] = {"version": env["LIBJPEG_TURBO_VERSION"], "revision": ""}
     if host_os == "linux":
         comps["glibc"] = {"version": env["GLIBC_VERSION"], "revision": env["GLIBC_RPM_RELEASE"]}
     return dict(sorted(comps.items()))
@@ -223,8 +224,26 @@ def sbom(env):
     urls = submodules()
     wanted = core_components(m["host"]["os"]) + m["enabledComponents"]
     comps = []
+    tarball_components = {
+        "libjpeg-turbo": (
+            f"pkg:github/libjpeg-turbo/libjpeg-turbo@{env['LIBJPEG_TURBO_VERSION']}",
+            "IJG AND BSD-3-Clause AND Zlib",
+            env["LIBJPEG_TURBO_URL"],
+        ),
+    }
     for name in sorted(set(wanted)):
         info = m["components"].get(name, {"version": "", "revision": ""})
+        if name in tarball_components:
+            purl_str, lic_expr, dist_url = tarball_components[name]
+            comps.append({
+                "type": "library",
+                "name": name,
+                "version": info["version"],
+                "purl": purl_str,
+                "licenses": [{"expression": lic_expr}],
+                "externalReferences": [{"type": "distribution", "url": dist_url}],
+            })
+            continue
         url = urls.get(name, "")
         comps.append({
             "type": "library",
