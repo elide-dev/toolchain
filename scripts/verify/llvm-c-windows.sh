@@ -11,7 +11,7 @@ source "$ROOT_DIR/versions.env"
 archive=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 (cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256")
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'cd "$ROOT_DIR" && rm -rf "$work"' EXIT
 cd "$work"
 tar -xJf "$archive"
 root="$work/elide-toolchain"
