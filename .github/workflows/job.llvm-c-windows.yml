@@ -53,6 +53,7 @@ jobs:
             cmake
             llvm
             lld
+            libc
             third-party
             clang/lib/Driver
             clang/tools/driver
