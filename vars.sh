@@ -36,6 +36,7 @@ MIMALLOC_GUARDED=${MIMALLOC_GUARDED:-OFF}
 # LLVM feature patches (src/patches/llvm, '# requires:' headers) and tools
 LLVM_DEDUBB=${LLVM_DEDUBB:-yes}           # DeduBB codegen; inert without -dedubb-directives
 BUILD_PROPELLER=${BUILD_PROPELLER:-yes}   # stage 45: generate_propeller_profiles (Linux)
+BUILD_FLANG=${BUILD_FLANG:-no}            # stage 57: LLVM Flang Fortran compiler + static flang-rt
 
 # Verification
 REQUIRE_LBR=${REQUIRE_LBR:-no}            # yes: the live Propeller check fails instead of skipping

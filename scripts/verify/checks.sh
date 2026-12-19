@@ -353,6 +353,10 @@ check_containers() {
     && /tc/bin/ninja --version >/dev/null \
     && /tc/bin/pkgconf --version >/dev/null \
     && /tc/bin/$gnu-clang /src/hello.c -o /tmp/h && /tmp/h"
+  if [ -x "$root/bin/flang" ]; then
+    cmd="$cmd && /smoke-gnu/hello-fortran && /tc/bin/flang --version >/dev/null \
+      && /tc/bin/flang /src/hello.f90 -o /tmp/hf && /tmp/hf"
+  fi
   for image in centos:7 amazonlinux:2 ubuntu:20.04; do
     if docker run --rm -v "$root:/tc:ro" -v "$(smoke_dir "$gnu"):/smoke-gnu:ro" -v "$(smoke_dir "$musl"):/smoke-musl:ro" \
         -v "$ROOT_DIR/tests/fixtures:/src:ro" "$image" sh -c "$cmd" >/dev/null 2>"$VERIFY_DIR/docker.err"; then
@@ -796,6 +800,57 @@ EOF
   rm -rf "$work"
 }
 
+check_flang() {
+  local root="$1" t rt_subdir rt_lib d out_bin v out rc env_args=()
+  if [ ! -x "$root/bin/flang" ] && ! is_yes "${BUILD_FLANG:-no}"; then
+    return 0
+  fi
+  if [ ! -x "$root/bin/flang" ]; then
+    fail "flang" "BUILD_FLANG=yes but bin/flang is missing"
+    return 0
+  fi
+  if [ "$HOST_OS" = linux ]; then
+    t="$(bundle_triple_for_libc gnu)"
+    rt_subdir="$t"
+  else
+    t="$ALL_TARGETS"
+    rt_subdir="darwin"
+  fi
+  rt_lib="$root/lib/clang/$LLVM_MAJOR/lib/$rt_subdir/libflang_rt.runtime.a"
+  if [ ! -f "$root/bin/$t-flang.cfg" ]; then
+    fail "flang" "missing bin/$t-flang.cfg"
+    return 0
+  fi
+  v="$("$root/bin/flang" --version 2>&1)" && rc=0 || rc=$?
+  if [ "$rc" -ne 0 ] || [[ "$v" != *"flang version $LLVM_VERSION"* ]]; then
+    fail "flang" "expected flang version $LLVM_VERSION (exit 0), got exit $rc: ${v%%$'\n'*}"
+    return 0
+  fi
+  if [ ! -f "$root/include/flang/iso_c_binding.mod" ]; then
+    fail "flang" "missing include/flang/iso_c_binding.mod"
+    return 0
+  fi
+  if [ ! -f "$rt_lib" ]; then
+    fail "flang" "missing $rt_lib"
+    return 0
+  fi
+  # Emit into smoke_dir so glibc_floor, macos_minos, and check_containers also verify Fortran output.
+  d="$(smoke_dir "$t")"
+  mkdir -p "$d"
+  out_bin="$d/hello-fortran"
+  if [ -n "${SDKROOT:-}" ]; then env_args=("SDKROOT=$SDKROOT"); fi
+  if env "${env_args[@]}" "$root/bin/flang" "$ROOT_DIR/tests/fixtures/hello.f90" -o "$out_bin" 2>"$d/flang.err"; then
+    out="$("$out_bin" 2>&1)" || true
+    if [ "$out" = "flang-ok" ]; then
+      pass "flang $LLVM_VERSION ($t)"
+    else
+      fail "flang" "compiled Fortran binary printed unexpected output: $out"
+    fi
+  else
+    fail "flang" "failed to compile and link hello.f90: $(head -3 "$d/flang.err")"
+  fi
+}
+
 run_all_checks() {
   local root="$1" t re
   if [ "$HOST_OS" = linux ]; then
@@ -805,6 +860,7 @@ run_all_checks() {
   check_manifest "$root"
   check_rust_toolchain "$root"
   check_build_tools "$root"
+  check_flang "$root"
   check_xcode27_tapi "$root"
   if "$root/bin/clangd" --version >/dev/null; then pass "clangd"; else fail "clangd" "bundled language server does not run"; fi
   check_no_build_paths "$root"
