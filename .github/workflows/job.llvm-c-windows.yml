@@ -54,6 +54,7 @@ jobs:
             llvm
             lld
             libc
+            libunwind/include
             third-party
             clang/lib/Driver
             clang/tools/driver

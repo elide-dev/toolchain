@@ -25,6 +25,8 @@ src=$(cd "${2:-${ELIDE_LLVM_SOURCE:-llvm}}" && pwd)
 [[ $(git rev-parse HEAD:llvm) == "$LLVM_REV" && $(git -C "$src" rev-parse HEAD) == "$LLVM_REV" ]] ||
   die 'LLVM checkout, gitlink and versions.env must agree'
 [[ -z $(git -C "$src" status --porcelain) ]] || die 'start with clean LLVM sources'
+# lld-link uses the multi-format lld binary, which also compiles the Mach-O driver.
+[[ -f "$src/libunwind/include/mach-o/compact_unwind_encoding.h" ]] || die 'lld requires the libunwind headers'
 export LLVM_DEDUBB=yes
 apply_patches llvm "$src"
 
