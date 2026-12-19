@@ -1,0 +1,36 @@
+# local: gate utest/ and ctest/ subdirectories on BUILD_TESTING so -DBUILD_TESTING=OFF skips them.
+
+Upstream CMakeLists.txt unconditionally adds utest/ and ctest/ whenever CBLAS is
+enabled, building ~14 extra test executables (each a full LTO link against
+libopenblas.a) even when -DBUILD_TESTING=OFF is requested.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -448,11 +448,13 @@
+ endif()
+ 
+ #if (MSVC OR NOT NOFORTRAN)
++if (BUILD_TESTING)
+ if (NOT NO_CBLAS)
+   if (NOT ONLY_CBLAS)
+   # Broken without fortran on unix
+     add_subdirectory(utest)
+ endif()
++endif()
+ endif()
+ 
+ if (NOT NOFORTRAN)
+@@ -464,11 +466,13 @@
+     add_subdirectory(lapack-netlib/TESTING)
+   endif()
+ endif()
++if (BUILD_TESTING)
+   if(NOT NO_CBLAS)
+    if (NOT ONLY_CBLAS)
+     add_subdirectory(ctest)
+    endif()
+   endif()
++endif()
+   if (CPP_THREAD_SAFETY_TEST OR CPP_THREAD_SAFETY_GEMV)
+     add_subdirectory(cpp_thread_test)
+   endif()

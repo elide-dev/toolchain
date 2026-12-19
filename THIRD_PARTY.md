@@ -25,6 +25,9 @@ upstream notices shipped under `share/elide-toolchain/licenses/{bmake,ninja,pkgc
 `libjpeg-turbo` (built from a pinned upstream tarball under IJG, BSD-3-Clause, and Zlib licenses —
 this software is based in part on the work of the Independent JPEG Group; notices shipped under
 `share/elide-toolchain/licenses/libjpeg-turbo/`),
+`OpenBLAS` (including reference LAPACK via `C_LAPACK`, LAPACKE, and GotoBLAS2 kernels; built from a
+pinned upstream tarball under BSD-3-Clause and BSD-3-Clause-Open-MPI, with notices shipped under
+`share/elide-toolchain/licenses/openblas/`),
 glibc (LGPL and associated notices), Linux UAPI headers (file-specific syscall
 exceptions), and the libraries selected in `versions.env`. Consult each pinned
 upstream source for the authoritative terms, including optional components and

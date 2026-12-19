@@ -20,4 +20,6 @@ from the add-on and listed as unsupported instead.
 
 ## Current exceptions
 
-None.
+- `openblas.ignorelist.txt`: `[cfi-icall]` on `fun:legacy_exec`
+  (`driver/others/blas_server.c`), which calls 10-argument `int` level-1 BLAS
+  kernels through an 11-argument `void (*)` function pointer.
