@@ -55,7 +55,7 @@ Stages:
 
 **`vars.sh` toggles** (each may also be set in the environment):
 
-- Components: `BUILD_ZLIB_NG`, `BUILD_ZSTD`, `BUILD_BROTLI`, `BUILD_SNAPPY`, `BUILD_LZ4`, `BUILD_CRC32C`, `BUILD_AWS_LC`, `BUILD_SQLITE3ELIDE` (default yes); `BUILD_OPENSSL`, `BUILD_ZLIB`, `BUILD_SQLITE`, `BUILD_SQLCIPHER`, `BUILD_CAPNP`, `BUILD_HIREDIS`, `BUILD_LEVELDB` (default no).
+- Components: `BUILD_ZLIB_NG`, `BUILD_ZSTD`, `BUILD_LIBJPEG_TURBO`, `BUILD_BROTLI`, `BUILD_SNAPPY`, `BUILD_LZ4`, `BUILD_CRC32C`, `BUILD_AWS_LC`, `BUILD_SQLITE3ELIDE` (default yes); `BUILD_OPENSSL`, `BUILD_ZLIB`, `BUILD_SQLITE`, `BUILD_SQLCIPHER`, `BUILD_CAPNP`, `BUILD_HIREDIS`, `BUILD_LEVELDB` (default no).
 - musl: `MUSL_USE_MIMALLOC`, `MUSL_USE_LTO`. mimalloc: `MIMALLOC_SECURE`, `MIMALLOC_GUARDED`.
 - LLVM features: `LLVM_DEDUBB` (DeduBB patch, default yes), `BUILD_PROPELLER` (stage 45, default yes).
 - `USE_CCACHE`, `USE_SCCACHE`, `STAGE1_SOURCE` (see Build speed), `REQUIRE_CONTAINER_CHECKS` (fail instead of skip when docker is missing), `REQUIRE_LBR` (fail instead of skip when the live Propeller check finds no LBR/SPE).
@@ -80,7 +80,7 @@ Stages:
 
 `build.sh` logs the chosen `JOBS`/`LINK_JOBS`, the compiler launcher and the stage-1 source when it starts.
 
-Persistent caches: downloads (kernel headers, Propeller deps, the prebuilt LLVM tarball, the Rust archives, and the stage-56 `bmake`/`ninja`/`pkgconf` tarballs) go to `ELIDE_CACHE_DIR` (default `out/cache`), and ccache uses `CCACHE_DIR` (default `~/.cache/ccache`). CI sets both under `$HOME/.cache/elide-toolchain/v2/<scope>/<os>-<arch>/` because `actions/checkout` cleans ignored files in the workspace, and prints `ccache --show-stats` after every build. The prebuilt stage 1 is safe to use because the version is the same, so stage 1 produces bitcode the shipped LLVM reads. Our LLVM patches only affect the shipped stage 2 and compiler-rt, which stage 30 builds from the patched tree (spec §3.3b). Changing `STAGE1_SOURCE` takes effect on `--from 10-llvm-stage1`.
+Persistent caches: downloads (kernel headers, Propeller deps, the prebuilt LLVM tarball, the Rust archives, tarball-backed components such as `libjpeg-turbo`, and the stage-56 `bmake`/`ninja`/`pkgconf` tarballs) go to `ELIDE_CACHE_DIR` (default `out/cache`), and ccache uses `CCACHE_DIR` (default `~/.cache/ccache`). CI sets both under `$HOME/.cache/elide-toolchain/v2/<scope>/<os>-<arch>/` because `actions/checkout` cleans ignored files in the workspace, and prints `ccache --show-stats` after every build. The prebuilt stage 1 is safe to use because the version is the same, so stage 1 produces bitcode the shipped LLVM reads. Our LLVM patches only affect the shipped stage 2 and compiler-rt, which stage 30 builds from the patched tree (spec §3.3b). Changing `STAGE1_SOURCE` takes effect on `--from 10-llvm-stage1`.
 
 LLVM builds disable precompiled headers when ccache or sccache is active. LLVM 23's
 default PCH otherwise makes most of its compilations uncacheable with strict ccache
