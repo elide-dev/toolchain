@@ -82,7 +82,7 @@ Release builds include the Windows archive in the provenance and checksum checks
 | `JOBS` | min(CPUs, available GiB / 2) | Compile parallelism. |
 | `LINK_JOBS` | available GiB / 8, clamped to 1..4 | Concurrent links in LLVM builds (`LLVM_PARALLEL_LINK_JOBS`) and in stage 45 (a Ninja link pool). |
 | `ELIDE_MEM_GB`, `ELIDE_CPU_COUNT` | detected | Override the detected memory (Linux `MemAvailable`, macOS `hw.memsize`) and CPU count. |
-| `XZ_LEVEL` | `9` for releases, `6` otherwise | xz level for the archive and the sanitizer add-ons. A release is a `TOOLCHAIN_VERSION` with no `-dev` or `+` suffix, or `RELEASE_BUILD=yes` (`RELEASE_BUILD=no` forces non-release). |
+| `XZ_LEVEL` | `9` for releases, `1` otherwise | xz level for the archive and the sanitizer add-ons. A release is a `TOOLCHAIN_VERSION` with no `-dev` or `+` suffix, or `RELEASE_BUILD=yes` (`RELEASE_BUILD=no` forces non-release). |
 
 `build.sh` logs the chosen `JOBS`/`LINK_JOBS`, the compiler launcher and the stage-1 source when it starts.
 
@@ -93,6 +93,12 @@ default PCH otherwise makes most of its compilations uncacheable with strict cca
 settings. Builds without a compiler cache retain LLVM's PCH defaults. The first build
 after this change populates the cache; subsequent builds benefit. CI reports verbose
 ccache statistics, including reasons for uncacheable calls.
+
+To test the Linux amd64 OpenBLAS MSan recipe against an existing bundle, run
+`scripts/check-openblas-msan.sh /path/to/elide-toolchain`. This builds the pinned
+OpenBLAS archive in scratch space and runs the MSan canary and threaded workload
+with the base runtime. It skips LLVM, packaging and unrelated components. Full
+stage 60 and 95 checks still cover add-on integration.
 
 **Build times.** See [`docs/notes/build-timings.md`](notes/build-timings.md) for per-stage wall times and the host they were measured on.
 
@@ -113,7 +119,7 @@ Stage 95 (`scripts/verify/checks.sh`) runs against a fresh extraction of the pac
 - **smoke:** per triple, compile, link and run C and C++ (iostream, exceptions, threads); musl output is static.
 - **werror:** `<triple>-clang -Werror -c` is clean (cfg flags raise no unused-argument warnings).
 - **components:** a program links against every enabled component. On Linux, a `-shared` object also links `libssl.a`/`libcrypto.a` cleanly under `-z defs` (the ACCP/JNI case), and for gnu it stays within the glibc floor.
-- **SQLite authorizer:** each `libsqlite3elide.a`, including sanitizer add-ons, exports `sqlite_set_1authorizer` and `sqlite_clear_1authorizer`; the installed JNI header declares both.
+- **SQLite authorizer:** each `libsqlite3elide.a`, including sanitizer add-ons, exports `sqlite_set_1authorizer` and `sqlite_clear_1authorizer`; the installed JNI header declares both. Linux base archives must retain separate function and data sections for SQLite.
 - **bitcode:** every member of every sysroot archive and of the libc++ runtimes is LLVM bitcode (raw or the Mach-O wrapper) or an object with a `.llvm.lto` section, produced by the bundle's LLVM major. Each occurrence of a duplicated member name is checked. Exempt: compiler-rt, glibc's own archives (gnu only, including the native `libc_nonshared.a`/`libpthread_nonshared.a` stage 20 rebuilds), musl's empty stub archives, and hand-written assembly. A member counts as assembly only if it is a native object with no `.llvm.lto` and no compiler `.comment`, and its source is assembly (a CMake `*.S.o`/`*.s.o`/`*.asm.o` object, or a musl `src/*/<arch>/*.s` source).
 - **cfi front-end (Linux):** the bundle's clang compiles an indirect call with `-fsanitize=cfi -flto=thin -fvisibility=hidden` for each triple (issue [#73](https://github.com/elide-dev/toolchain/issues/73): the default ignorelist must be in the resource directory).
 - **cf markers (Linux):** every `.o` and archive member under `sysroot/<triple>/usr/lib`, `lib/<triple>` and `lib/clang/<major>/lib/<triple>` has the GNU property note for its CPU (`IBT, SHSTK` on x86_64, `BTI` on aarch64, where PAC is checked through the bitcode flag only), and its bitcode, pure or in `.llvm.lto`, has the matching module flags. Each duplicated member name is checked. Exempt: glibc's prebuilt files (`glibc-files.txt`, gnu; the rebuilt startup objects are not exempt) and musl libc's (`libc.a`, `crt1.o`, `Scrt1.o`, `rcrt1.o`, `crti.o`, `crtn.o`, and its member-less stub archives). At most five offenders are named, with the total.

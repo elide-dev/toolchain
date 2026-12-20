@@ -67,10 +67,10 @@ apply and remain necessary. Propeller advances to `ea240c1`; patch 0001 now repl
 its updated LLVM snapshot `260f2eb1`, and patches 0002–0004 apply without changes.
 Propeller's CMake dependency versions remain unchanged.
 
-The SQLite JNI shim now carries `src/patches/sqlite-jni/0001-jdbc-3.54.1-jni-lifetime.patch`,
+The SQLite JNI shim initially carried `src/patches/sqlite-jni/0001-jdbc-3.54.1-jni-lifetime.patch`,
 backporting the two NativeDB.c fixes from sqlite-jdbc 3.54.1.0: keep an already-open
 handle valid on duplicate open, and pass the pinned Java-array pointer to
-`ReleasePrimitiveArrayCritical`. Drop it when a new sqlite-jni pin includes both fixes.
+`ReleasePrimitiveArrayCritical`. The December sqlite-jni pin includes both fixes, so the local patch was removed.
 
 ## 2026-11: fat-object LTO by default (#13)
 

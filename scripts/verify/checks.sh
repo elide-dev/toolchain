@@ -80,9 +80,25 @@ check_components() {
   fi
   rm -rf "$tmp"
   check_sqlite_authorizer "$root" "$t"
+  if component_enabled sqlite3elide && [ "$(triple_os "$t")" = linux ]; then
+    check_sqlite_sections "$root" "$t"
+  fi
   case " ${defs[*]} " in *" -DHAVE_CRYPTO "*) [ "$(triple_os "$t")" = linux ] && check_components_shared "$root" "$t" ;; esac
   if [ "$(triple_os "$t")" = linux ]; then check_components_pic "$root" "$t"; fi
   return 0
+}
+
+# Inspect native ELF sections in the base fat archive. Darwin and CFI use pure bitcode.
+check_sqlite_sections() {
+  local name="sqlite3elide sections $2" sections
+  if ! sections="$("$1/bin/llvm-readelf" -SW "$1/sysroot/$2/usr/lib/libsqlite3elide.a" 2>&1)"; then
+    fail "$name" "cannot read libsqlite3elide.a"; return
+  fi
+  if ! grep -Fq ' .text.sqlite3_open_v2 ' <<< "$sections" ||
+     ! grep -Fq ' .data.sqlite3Config ' <<< "$sections"; then
+    fail "$name" "expected separate SQLite function and data sections"; return
+  fi
+  pass "$name"
 }
 
 # PR #17: both authorizer entry points and their declarations must ship together.

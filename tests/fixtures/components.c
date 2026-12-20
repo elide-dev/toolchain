@@ -123,7 +123,17 @@ int main(void) {
         sqlite3_exec(db, "CREATE VIRTUAL TABLE t USING fts5(x); INSERT INTO t VALUES('ok');", NULL, NULL, NULL) != SQLITE_OK) {
       fprintf(stderr, "sqlite3elide: %s\n", db ? sqlite3_errmsg(db) : "open failed"); return 1;
     }
-    sqlite3_close(db);
+    /* Exercise both the transient sentinel and a real destructor under LTO. */
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db, "SELECT upper(?1 || ?2)", -1, &stmt, NULL) != SQLITE_OK ||
+        sqlite3_bind_text(stmt, 1, "o", -1, SQLITE_TRANSIENT) != SQLITE_OK ||
+        sqlite3_bind_text(stmt, 2, sqlite3_mprintf("k"), -1, sqlite3_free) != SQLITE_OK ||
+        sqlite3_step(stmt) != SQLITE_ROW || sqlite3_column_bytes(stmt, 0) != 2 ||
+        sqlite3_column_text(stmt, 0)[0] != 'O' || sqlite3_column_text(stmt, 0)[1] != 'K') {
+      fprintf(stderr, "sqlite3elide: text binding failed\n");
+      return 1;
+    }
+    if (sqlite3_finalize(stmt) != SQLITE_OK || sqlite3_close(db) != SQLITE_OK) return 1;
     printf("sqlite3elide %s\n", sqlite3_libversion());
   }
 #endif

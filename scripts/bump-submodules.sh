@@ -18,10 +18,10 @@ source "$ROOT_DIR/versions.env"
 #   branch:  tip of the named branch
 #   default: tip of the remote's default branch
 #   release: pinned published LLVM release (bootstrap assets updated separately)
-# Held to an exact tag (change in lockstep with the consumer pin named beside it):
+# Held to an exact revision (change in lockstep with the consumer pin named beside it):
 #   aws-lc  v5.12.0       = the aws-lc vendored by aws-lc-sys 0.47.0 (consumer requirement); ACCP
 #                           must be rebuilt against the same symbols (AWS_LC_SYS_NO_PREFIX)
-#   sqlite  version-3.54.1 = org.xerial:sqlite-jdbc 3.54.1.0 (Elide)
+#   sqlite  match the exact elide-tools/sqlite gitlink in SQLITE_JNI_REV (jdbc 3.54.1.0)
 SPEC='
 aws-lc|tag|v5\.12\.0
 brotli|tag|v[0-9]+\.[0-9]+\.[0-9]+
@@ -38,7 +38,7 @@ musl|branch|elide-v1.2.5
 openssl|tag|openssl-[0-9]+\.[0-9]+\.[0-9]+
 snappy|tag|[0-9]+\.[0-9]+\.[0-9]+
 sqlcipher|tag|v[0-9]+\.[0-9]+\.[0-9]+
-sqlite|tag|version-3\.54\.1
+sqlite|jni|
 zlib|default|
 zlib-ng|tag|[0-9]+\.[0-9]+\.[0-9]+
 zstd|tag|v[0-9]+\.[0-9]+\.[0-9]+
@@ -54,6 +54,10 @@ while IFS='|' read -r path mode sel; do
   [ -e "$path/.git" ] || { echo "submodule $path is not initialized" >&2; exit 1; }
   v="$(var_of "$path")"
   case "$mode" in
+    jni)
+      git -C "$path" fetch -q --depth 1 origin "$SQLITE_REV"
+      git -C "$path" checkout -q --detach "$SQLITE_REV"
+      line="SQLITE_VERSION=$SQLITE_VERSION" ;;
     release)
       tag="llvmorg-$LLVM_VERSION"
       git -C "$path" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
