@@ -15,6 +15,12 @@
 #ifdef HAVE_ZSTD
 #include <zstd.h>
 #endif
+#ifdef HAVE_LIBJPEG
+#include <jpeglib.h>
+#endif
+#ifdef HAVE_OPENBLAS
+#include <openblas/cblas.h>
+#endif
 #ifdef HAVE_BROTLI
 #include <brotli/decode.h>
 #include <brotli/encode.h>
@@ -59,11 +65,96 @@ int main(void) {
     rc |= check("zlib", zb);
   }
 #endif
+#ifdef HAVE_OPENBLAS
+  {
+    /* Exercise threaded level-1 BLAS (daxpy with n >= 65536 > 10000 threshold hits legacy_exec
+       for CFI) and threaded level-3 BLAS (72^3 = 373248 > 262144 threshold hits multithread dgemm
+       for TSan) into an uninitialized malloc buffer (beta=0.0) so MSan verifies stores. */
+    openblas_set_num_threads(4);
+    const int vn = 65536;
+    double *vx = malloc((size_t)vn * sizeof(double));
+    double *vy = malloc((size_t)vn * sizeof(double));
+    const int m = 72;
+    double *a = malloc((size_t)(m * m) * sizeof(double));
+    double *b = malloc((size_t)(m * m) * sizeof(double));
+    double *c = malloc((size_t)(m * m) * sizeof(double));
+    if (!vx || !vy || !a || !b || !c) return 2;
+    for (int i = 0; i < vn; i++) {
+      vx[i] = 1.5;
+      vy[i] = 2.0;
+    }
+    cblas_daxpy(vn, 2.0, vx, 1, vy, 1);
+    for (int i = 0; i < m * m; i++) {
+      a[i] = 1.0;
+      b[i] = 2.0;
+    }
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, m, m, 1.0, a, m, b, m, 0.0, c, m);
+    int ok = vy[0] == 5.0 && vy[vn - 1] == 5.0
+        && c[0] == (double)(2 * m) && c[m * m - 1] == (double)(2 * m);
+    printf("openblas %s\n", ok ? "ok" : "MISMATCH");
+    if (!ok) rc |= 1;
+    free(vx);
+    free(vy);
+    free(a);
+    free(b);
+    free(c);
+  }
+#endif
 #ifdef HAVE_ZSTD
   {
     size_t s = ZSTD_compress(out, 2 * N, in, N, 3);
     size_t d = ZSTD_isError(s) ? 0 : ZSTD_decompress(back, N, out, s);
     rc |= check("zstd", ZSTD_isError(d) ? 0 : d);
+  }
+#endif
+#ifdef HAVE_LIBJPEG
+  {
+    unsigned char *rgb = malloc(8 * 8 * 3);
+    unsigned char *dec = malloc(8 * 8 * 3);
+    unsigned char *jpg = NULL;
+    unsigned long jpg_size = 0;
+    if (!rgb || !dec) return 2;
+    for (int i = 0; i < 8 * 8 * 3; i++) rgb[i] = in[i];
+    struct jpeg_compress_struct cinfo;
+    struct jpeg_decompress_struct dinfo;
+    struct jpeg_error_mgr cjerr, djerr;
+    cinfo.err = jpeg_std_error(&cjerr);
+    jpeg_create_compress(&cinfo);
+    jpeg_mem_dest(&cinfo, &jpg, &jpg_size);
+    cinfo.image_width = 8;
+    cinfo.image_height = 8;
+    cinfo.input_components = 3;
+    cinfo.in_color_space = JCS_RGB;
+    jpeg_set_defaults(&cinfo);
+    jpeg_start_compress(&cinfo, TRUE);
+    while (cinfo.next_scanline < cinfo.image_height) {
+      JSAMPROW row = &rgb[cinfo.next_scanline * 8 * 3];
+      jpeg_write_scanlines(&cinfo, &row, 1);
+    }
+    jpeg_finish_compress(&cinfo);
+    jpeg_destroy_compress(&cinfo);
+    int ok = jpg != NULL && jpg_size > 0;
+    if (ok) {
+      dinfo.err = jpeg_std_error(&djerr);
+      jpeg_create_decompress(&dinfo);
+      jpeg_mem_src(&dinfo, jpg, jpg_size);
+      jpeg_read_header(&dinfo, TRUE);
+      jpeg_start_decompress(&dinfo);
+      while (dinfo.output_scanline < dinfo.output_height) {
+        JSAMPROW row = &dec[dinfo.output_scanline * 8 * 3];
+        jpeg_read_scanlines(&dinfo, &row, 1);
+      }
+      unsigned int sum = 0;
+      for (int i = 0; i < 8 * 8 * 3; i++) sum += dec[i];
+      ok = dinfo.output_width == 8 && dinfo.output_height == 8 && sum > 0;
+      jpeg_finish_decompress(&dinfo);
+      jpeg_destroy_decompress(&dinfo);
+    }
+    printf("libjpeg %s\n", ok ? "ok" : "MISMATCH");
+    if (!ok) rc |= 1;
+    free(jpg);
+    free(dec);
+    free(rgb);
   }
 #endif
 #ifdef HAVE_LZ4

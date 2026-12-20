@@ -1,6 +1,6 @@
 # Toolchain reference
 
-A self-contained native toolchain: LLVM 23 (clang, clangd, lld, BOLT, Polly), libc++ / libc++abi / libunwind, compiler-rt, and a full tree of pre-built static libraries (zlib-ng, zstd, AWS-LC, mimalloc, libsqlite3elide, and optionally Brotli, Snappy, LZ4, CRC32C, OpenSSL, zlib, SQLite, SQLCipher, Cap'n Proto, hiredis, LevelDB), all compiled with one consistent flags profile. Linux bundles carry two sysroots, fully static **musl** (with mimalloc built into `libc.a`) and **glibc 2.17**; macOS bundles carry a component overlay on top of the system SDK. It is built from source, one bundle per host OS/arch, and is used by Elide, Komodo, Bali (crema-jit) and GraalVM `native-image` builds (`--libc=musl`).
+A self-contained native toolchain: LLVM 23 (clang, clangd, lld, BOLT, Polly, and optional Flang + static `flang-rt` via `BUILD_FLANG=yes`), libc++ / libc++abi / libunwind, compiler-rt, and a full tree of pre-built static libraries (zlib-ng, zstd, libjpeg-turbo [libjpeg API v6.2; Neon SIMD enabled on arm64/aarch64 except under MSan, scalar C on x86-64], OpenBLAS [static LP64 BLAS/CBLAS/LAPACK/LAPACKE via `C_LAPACK`; fixed `HASWELL`/`ARMV8` targets (`GENERIC` under MSan), pthreads `NUM_THREADS=64` (`USE_THREAD=0 USE_LOCKING=1` under TSan); consumers embedding multiple copies should cap threads via `OPENBLAS_NUM_THREADS` and hide symbols with `-Wl,--exclude-libs,libopenblas.a`], AWS-LC, mimalloc, libsqlite3elide, and optionally Brotli, Snappy, LZ4, CRC32C, OpenSSL, zlib, SQLite, SQLCipher, Cap'n Proto, hiredis, LevelDB), all compiled with one consistent flags profile. Linux bundles carry two sysroots, fully static **musl** (with mimalloc built into `libc.a`) and **glibc 2.17**; macOS bundles carry a component overlay on top of the system SDK. It is built from source, one bundle per host OS/arch, and is used by Elide, Komodo, Bali (crema-jit) and GraalVM `native-image` builds (`--libc=musl`).
 
 Releases are `elide-toolchain-<version>-<os>-<arch>.tar.xz`, each with a `.sha256` and a CycloneDX SBOM, on [GitHub Releases](https://github.com/elide-dev/toolchain/releases) (tags `vYYYY.M.N`; the month is not zero-padded, e.g. `v2026.9.0`), mirrored to `https://static.elideusercontent.com/toolchain/<version>/`.
 
@@ -246,6 +246,7 @@ A CFI link takes the base bundle's fat-LTO archives (the allocators, glibc or mu
 elide-toolchain/
   bin/
     clang clang++ clang-cpp clangd ld.lld lld wasm-ld llvm-ar llvm-nm llvm-ranlib llvm-objcopy llvm-strip ...
+    bmake ninja pkgconf                   # permissive host build drivers (stage 56)
     llvm-bolt perf2bolt merge-fdata llvm-profgen llvm-profdata llvm-dwarfdump llvm-dwp   (Linux)
     generate_propeller_profiles           # Propeller layout profiles + DeduBB directives (Linux)
     elide-toolchain                       # helper CLI (POSIX sh)
@@ -274,6 +275,7 @@ elide-toolchain/
     <arch>-unknown-linux-gnu/usr/{include,lib}    # glibc 2.17, kernel headers, components, libmimalloc.a
     <every sysroot>/usr/lib/libelidealloc-shim.a, usr/include/elidealloc-shim.h
     <arch>-apple-darwin/usr/{include,lib}         # macOS component overlay (no SDK)
+  share/mk/                               # bmake system rules (sys.mk, resolved via @EXEDIR@/../share/mk)
   share/elide-toolchain/
     manifest.json
     sbom.cdx.json
@@ -294,7 +296,7 @@ The [cosmo add-on](cosmo.md) (`…-<os>-<arch>-cosmo.tar.xz`, every platform; `e
 
 A sanitizer add-on adds `lib/<triple>/<san>/` (instrumented libc++), `sysroot/<triple>+<san>/`, `include/<triple>/asan/` (asan) and `share/elide-toolchain/sanitizers/{<triple>-<san>.addon.cfg,<san>.addon.json}`; the cfi add-on has the same shape with `<san>` = `cfi` (no `include/`, and the farm keeps the main bundle's allocator archives).
 
-`manifest.json` records the version, revision, host floors (`glibcFloor`, `march`), per-target libc and march/mtune, component versions, `llvmMajor`, the cflags profile, and `features` (Propeller tool and pin, DeduBB, MemProf runtime targets and backports, shim ABI and per-triple backend, and `fatLto`: the Linux targets whose driver passes `--fat-lto-objects` on `-flto` links, plus the explicit link flag and opt-out; `wasm`: the WebAssembly triples, their builtins archives and `wasm-ld`, with `sysroot` set to `external`).
+`manifest.json` records the version, revision, host floors (`glibcFloor`, `march`), per-target libc and march/mtune, component versions, `llvmMajor`, `rust`, `buildTools` (`bmake`, `ninja`, `pkgconf` versions and relative paths), the cflags profile, and `features` (Propeller tool and pin, DeduBB, MemProf runtime targets and backports, shim ABI and per-triple backend, and `fatLto`: the Linux targets whose driver passes `--fat-lto-objects` on `-flto` links, plus the explicit link flag and opt-out; `wasm`: the WebAssembly triples, their builtins archives and `wasm-ld`, with `sysroot` set to `external`).
 
 ## Migrating from musl-toolchain
 

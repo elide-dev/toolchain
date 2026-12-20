@@ -26,6 +26,8 @@ STAGES=(
   45-propeller
   50-components
   55-rust
+  56-build-tools
+  57-flang
   60-sanitizer-addons
   65-safe-c
   66-cosmo
@@ -47,7 +49,7 @@ Usage: ./build.sh [options]
 
 Stages: 00-sources 10-llvm-stage1 20-libc-gnu 21-libc-musl 30-runtimes 31-sanitizer-runtimes
         35-mimalloc 36-llvm-deps 40-llvm-stage2 45-propeller 50-components 55-rust
-        60-sanitizer-addons 65-safe-c 66-cosmo 90-package 95-verify
+        56-build-tools 57-flang 60-sanitizer-addons 65-safe-c 66-cosmo 90-package 95-verify
 EOF
 }
 
@@ -112,6 +114,8 @@ prune_build_trees() {
   case "$1" in
     # Stage 45 links llvm-propeller against the stage-2 tree's static libraries; nothing after it.
     45-propeller) dirs=("$BUILD_DIR/llvm-stage2" "$BUILD_DIR/propeller") ;;
+    # Stage 57's mlir+clang+flang build tree is large; prune on Linux (macOS keeps it for dsymutil).
+    57-flang) [ "$HOST_OS" = linux ] || return 0; dirs=("$BUILD_DIR/flang") ;;
     # On Linux, stages 90 and 95 read only the bundle, $DIST_DIR, $OUT_DIR/glibc-files.txt and
     # $OUT_DIR/glibc-crt-symbols.txt:
     # ELF tools carry their DWARF. Mach-O tools do not: stage 90's dsymutil reads it from the

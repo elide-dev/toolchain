@@ -6,6 +6,10 @@
 # Components (registry and build order: scripts/lib/components.sh)
 BUILD_ZLIB_NG=${BUILD_ZLIB_NG:-yes}
 BUILD_ZSTD=${BUILD_ZSTD:-yes}
+# libjpeg-turbo (static libjpeg API v6.2): required by Python native builds (e.g. Pillow).
+BUILD_LIBJPEG_TURBO=${BUILD_LIBJPEG_TURBO:-yes}
+# OpenBLAS (static BLAS/CBLAS/LAPACK/LAPACKE via C_LAPACK): required by scientific Python (e.g. SciPy).
+BUILD_OPENBLAS=${BUILD_OPENBLAS:-yes}
 # Brotli, Snappy, LZ4 and CRC32C: no Elide consumer links them (runtime's brotli is pure Rust).
 BUILD_BROTLI=${BUILD_BROTLI:-no}
 BUILD_SNAPPY=${BUILD_SNAPPY:-no}
@@ -32,6 +36,7 @@ MIMALLOC_GUARDED=${MIMALLOC_GUARDED:-OFF}
 # LLVM feature patches (src/patches/llvm, '# requires:' headers) and tools
 LLVM_DEDUBB=${LLVM_DEDUBB:-yes}           # DeduBB codegen; inert without -dedubb-directives
 BUILD_PROPELLER=${BUILD_PROPELLER:-yes}   # stage 45: generate_propeller_profiles (Linux)
+BUILD_FLANG=${BUILD_FLANG:-no}            # stage 57: LLVM Flang Fortran compiler + static flang-rt
 
 # Verification
 REQUIRE_LBR=${REQUIRE_LBR:-no}            # yes: the live Propeller check fails instead of skipping

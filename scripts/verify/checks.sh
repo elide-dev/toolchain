@@ -349,7 +349,14 @@ check_containers() {
   fi
   cmd="/smoke-gnu/hello-c && /smoke-gnu/hello-cxx && /smoke-musl/hello-c && /tc/bin/clang --version >/dev/null \
     && /tc/bin/clangd --version >/dev/null \
+    && /tc/bin/bmake -V MAKE_VERSION >/dev/null \
+    && /tc/bin/ninja --version >/dev/null \
+    && /tc/bin/pkgconf --version >/dev/null \
     && /tc/bin/$gnu-clang /src/hello.c -o /tmp/h && /tmp/h"
+  if [ -x "$root/bin/flang" ]; then
+    cmd="$cmd && /smoke-gnu/hello-fortran && /tc/bin/flang --version >/dev/null \
+      && /tc/bin/flang /src/hello.f90 -o /tmp/hf && /tmp/hf"
+  fi
   for image in centos:7 amazonlinux:2 ubuntu:20.04; do
     if docker run --rm -v "$root:/tc:ro" -v "$(smoke_dir "$gnu"):/smoke-gnu:ro" -v "$(smoke_dir "$musl"):/smoke-musl:ro" \
         -v "$ROOT_DIR/tests/fixtures:/src:ro" "$image" sh -c "$cmd" >/dev/null 2>"$VERIFY_DIR/docker.err"; then
@@ -747,6 +754,121 @@ check_xcode27_tapi() {
   rm -rf "$tmp"
 }
 
+check_build_tools() {
+  local root="$1" v work out re
+  work="$(mktemp -d)"
+
+  v="$("$root/bin/bmake" -V MAKE_VERSION 2>&1)" || true
+  if [ "$v" = "$BMAKE_VERSION" ] && [ -f "$root/share/mk/sys.mk" ]; then
+    printf 'all:\n\t@echo bmake-ok\n' > "$work/Makefile"
+    out="$(env -u MAKESYSPATH "$root/bin/bmake" -C "$work" all 2>&1)" || true
+    if [ "$out" = "bmake-ok" ]; then
+      pass "bmake $BMAKE_VERSION"
+    else
+      fail "bmake" "relocatable Makefile execution failed: $out"
+    fi
+  else
+    fail "bmake" "expected $BMAKE_VERSION with share/mk/sys.mk, got: $v"
+  fi
+
+  v="$("$root/bin/ninja" --version 2>&1)" || true
+  if [ "$v" = "$NINJA_VERSION" ]; then
+    # shellcheck disable=SC2016 # $out is a ninja variable, not a shell variable
+    printf 'rule touch\n  command = touch $out\nbuild %s/ninja.ok: touch\n' "$work" > "$work/build.ninja"
+    if "$root/bin/ninja" -C "$work" >/dev/null 2>&1 && [ -f "$work/ninja.ok" ]; then
+      if [ "$HOST_OS" = linux ]; then
+        re="$(readelf_bin 2>/dev/null || true)"
+        if [ -n "$re" ] && "$re" -d "$root/bin/ninja" 2>/dev/null | grep -q 'NEEDED.*libc++\.so'; then
+          fail "ninja" "dynamically linked against libc++.so"
+        else
+          pass "ninja $NINJA_VERSION"
+        fi
+      else
+        pass "ninja $NINJA_VERSION"
+      fi
+    else
+      fail "ninja" "one-rule build.ninja execution failed"
+    fi
+  else
+    fail "ninja" "expected $NINJA_VERSION, got: $v"
+  fi
+
+  v="$("$root/bin/pkgconf" --version 2>&1)" || true
+  if [ "$v" = "$PKGCONF_VERSION" ]; then
+    cat > "$work/probe.pc" <<'EOF'
+prefix=/opt/probe
+libdir=${prefix}/lib
+includedir=${prefix}/include
+Name: probe
+Description: pkgconf verification probe
+Version: 1.0.0
+Libs: -L${libdir} -lprobe
+Cflags: -I${includedir}
+EOF
+    out="$(PKG_CONFIG_LIBDIR="$work" PKG_CONFIG_PATH='' "$root/bin/pkgconf" --cflags --libs probe 2>&1)" || true
+    if [[ "$out" == *"-I/opt/probe/include"* && "$out" == *"-lprobe"* ]]; then
+      pass "pkgconf $PKGCONF_VERSION"
+    else
+      fail "pkgconf" "failed to resolve probe.pc: $out"
+    fi
+  else
+    fail "pkgconf" "expected $PKGCONF_VERSION, got: $v"
+  fi
+
+  rm -rf "$work"
+}
+
+check_flang() {
+  local root="$1" t rt_subdir rt_lib d out_bin v out rc env_args=()
+  if [ ! -x "$root/bin/flang" ] && ! is_yes "${BUILD_FLANG:-no}"; then
+    return 0
+  fi
+  if [ ! -x "$root/bin/flang" ]; then
+    fail "flang" "BUILD_FLANG=yes but bin/flang is missing"
+    return 0
+  fi
+  if [ "$HOST_OS" = linux ]; then
+    t="$(bundle_triple_for_libc gnu)"
+    rt_subdir="$t"
+  else
+    t="$ALL_TARGETS"
+    rt_subdir="darwin"
+  fi
+  rt_lib="$root/lib/clang/$LLVM_MAJOR/lib/$rt_subdir/libflang_rt.runtime.a"
+  if [ ! -f "$root/bin/$t-flang.cfg" ]; then
+    fail "flang" "missing bin/$t-flang.cfg"
+    return 0
+  fi
+  v="$("$root/bin/flang" --version 2>&1)" && rc=0 || rc=$?
+  if [ "$rc" -ne 0 ] || [[ "$v" != *"flang version $LLVM_VERSION"* ]]; then
+    fail "flang" "expected flang version $LLVM_VERSION (exit 0), got exit $rc: ${v%%$'\n'*}"
+    return 0
+  fi
+  if [ ! -f "$root/include/flang/iso_c_binding.mod" ]; then
+    fail "flang" "missing include/flang/iso_c_binding.mod"
+    return 0
+  fi
+  if [ ! -f "$rt_lib" ]; then
+    fail "flang" "missing $rt_lib"
+    return 0
+  fi
+  # Emit into smoke_dir so glibc_floor, macos_minos, and check_containers also verify Fortran output.
+  d="$(smoke_dir "$t")"
+  mkdir -p "$d"
+  out_bin="$d/hello-fortran"
+  if [ -n "${SDKROOT:-}" ]; then env_args=("SDKROOT=$SDKROOT"); fi
+  if env "${env_args[@]}" "$root/bin/flang" "$ROOT_DIR/tests/fixtures/hello.f90" -o "$out_bin" 2>"$d/flang.err"; then
+    out="$("$out_bin" 2>&1)" || true
+    if [ "$out" = "flang-ok" ]; then
+      pass "flang $LLVM_VERSION ($t)"
+    else
+      fail "flang" "compiled Fortran binary printed unexpected output: $out"
+    fi
+  else
+    fail "flang" "failed to compile and link hello.f90: $(head -3 "$d/flang.err")"
+  fi
+}
+
 run_all_checks() {
   local root="$1" t re
   if [ "$HOST_OS" = linux ]; then
@@ -755,6 +877,8 @@ run_all_checks() {
   fi
   check_manifest "$root"
   check_rust_toolchain "$root"
+  check_build_tools "$root"
+  check_flang "$root"
   check_xcode27_tapi "$root"
   if "$root/bin/clangd" --version >/dev/null; then pass "clangd"; else fail "clangd" "bundled language server does not run"; fi
   check_no_build_paths "$root"

@@ -58,9 +58,29 @@ def component_info(env, path):
     return {"version": env.get(v + "_VERSION") or env.get(v + "_REF", ""), "revision": env.get(v + "_REV", "")}
 
 
+def tarball_components(env):
+    """Tarball-backed sysroot components pinned in versions.env: name -> (version, purl, license, url)."""
+    return {
+        "libjpeg-turbo": (
+            env["LIBJPEG_TURBO_VERSION"],
+            f"pkg:github/libjpeg-turbo/libjpeg-turbo@{env['LIBJPEG_TURBO_VERSION']}",
+            "IJG AND BSD-3-Clause AND Zlib",
+            env["LIBJPEG_TURBO_URL"],
+        ),
+        "openblas": (
+            env["OPENBLAS_VERSION"],
+            f"pkg:github/openmathlib/openblas@v{env['OPENBLAS_VERSION']}",
+            "BSD-3-Clause AND BSD-3-Clause-Open-MPI",
+            env["OPENBLAS_URL"],
+        ),
+    }
+
+
 def components(env, host_os):
     # safe-c is the Safe C add-on's source (stage 65, its own archive and metadata), not in this bundle.
     comps = {p: component_info(env, p) for p in submodules() if p != "safe-c"}
+    for name, (version, _, _, _) in tarball_components(env).items():
+        comps[name] = {"version": version, "revision": ""}
     if host_os == "linux":
         comps["glibc"] = {"version": env["GLIBC_VERSION"], "revision": env["GLIBC_RPM_RELEASE"]}
     return dict(sorted(comps.items()))
@@ -159,12 +179,36 @@ def features(env, host_os, triples):
     if host_os == "linux" and yes("LLVM_DEDUBB"):
         f["dedubb"] = {"codegen": True, "directives": "generate_propeller_profiles --dedubb_profile",
                        "source": "chaitanyaupp18/DeduBB@07d730d"}
+    if yes("BUILD_FLANG", "no"):
+        major = env["LLVM_VERSION"].split(".")[0]
+        if host_os == "linux":
+            rt_targets = [t for t in triples if t.endswith("-linux-gnu")]
+            runtimes = {t: f"lib/clang/{major}/lib/{t}/libflang_rt.runtime.a" for t in rt_targets}
+        else:
+            rt_targets = list(triples)
+            runtimes = {t: f"lib/clang/{major}/lib/darwin/libflang_rt.runtime.a" for t in rt_targets}
+        f["flang"] = {
+            "tool": "bin/flang",
+            "version": env["LLVM_VERSION"],
+            "modules": "include/flang",
+            "runtimeTargets": rt_targets,
+            "runtimes": runtimes,
+        }
     return f
 
 
 def git_revision():
     res = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True)
     return res.stdout.strip()
+
+
+def build_tools_info(env):
+    """Permissive host build tools shipped under bin/ (stage 56)."""
+    return {
+        "bmake": {"version": env["BMAKE_VERSION"], "bin": "bin/bmake", "sysPath": "share/mk"},
+        "ninja": {"version": env["NINJA_VERSION"], "bin": "bin/ninja"},
+        "pkgconf": {"version": env["PKGCONF_VERSION"], "bin": "bin/pkgconf"},
+    }
 
 
 def manifest(env):
@@ -186,6 +230,7 @@ def manifest(env):
         "enabledComponents": os.environ.get("ENABLED_COMPONENTS", "").split(),
         "components": components(env, host_os),
         "rust": rust_info(env, host_os, host_arch, triples),
+        "buildTools": build_tools_info(env),
         "cflagsProfile": f"{host_os}-{host_arch}",
         "features": features(env, host_os, triples),
         **sanitizer_info(),
@@ -213,8 +258,20 @@ def sbom(env):
     urls = submodules()
     wanted = core_components(m["host"]["os"]) + m["enabledComponents"]
     comps = []
+    tarballs = tarball_components(env)
     for name in sorted(set(wanted)):
         info = m["components"].get(name, {"version": "", "revision": ""})
+        if name in tarballs:
+            _, purl_str, lic_expr, dist_url = tarballs[name]
+            comps.append({
+                "type": "library",
+                "name": name,
+                "version": info["version"],
+                "purl": purl_str,
+                "licenses": [{"expression": lic_expr}],
+                "externalReferences": [{"type": "distribution", "url": dist_url}],
+            })
+            continue
         url = urls.get(name, "")
         comps.append({
             "type": "library",
@@ -229,6 +286,12 @@ def sbom(env):
         "purl": purl(urls["llvm"], "llvm", llvm["version"], llvm["revision"]) + "#clang-tools-extra/clangd",
         "licenses": [{"expression": "Apache-2.0 WITH LLVM-exception"}],
     })
+    if yes("BUILD_FLANG", "no"):
+        comps.append({
+            "type": "application", "name": "flang", "version": llvm["version"],
+            "purl": purl(urls["llvm"], "llvm", llvm["version"], llvm["revision"]) + "#flang",
+            "licenses": [{"expression": "Apache-2.0 WITH LLVM-exception"}],
+        })
     comps.append({
         "type": "application", "name": "rust", "version": m["rust"]["version"],
         "purl": f"pkg:github/rust-lang/rust@{m['rust']['revision']}",
@@ -236,6 +299,19 @@ def sbom(env):
         "externalReferences": [{"type": "distribution", "url": "https://static.rust-lang.org/dist/"
                                 + m["rust"]["toolchain"].split("-", 1)[1] + "/"}],
     })
+    for tool_name, purl_str, license_expr, url_key in [
+        ("bmake", f"pkg:generic/bmake@{env['BMAKE_VERSION']}", "BSD-3-Clause AND BSD-2-Clause", "BMAKE_URL"),
+        ("ninja", f"pkg:github/ninja-build/ninja@v{env['NINJA_VERSION']}", "Apache-2.0 AND BSD-2-Clause AND MIT", "NINJA_URL"),
+        ("pkgconf", f"pkg:github/pkgconf/pkgconf@pkgconf-{env['PKGCONF_VERSION']}", "ISC AND BSD-4-Clause", "PKGCONF_URL"),
+    ]:
+        comps.append({
+            "type": "application",
+            "name": tool_name,
+            "version": m["buildTools"][tool_name]["version"],
+            "purl": purl_str,
+            "licenses": [{"expression": license_expr}],
+            "externalReferences": [{"type": "distribution", "url": env[url_key]}],
+        })
     return {
         "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
         "bomFormat": "CycloneDX",

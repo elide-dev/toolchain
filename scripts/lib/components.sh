@@ -4,7 +4,7 @@
 # Component registry and helpers shared by scripts/components/*.sh recipes.
 
 # Build order: zlib before capnp; crypto before sqlcipher/capnp/hiredis.
-COMPONENTS=(zlib zlib-ng zstd brotli snappy lz4 crc32c openssl aws-lc sqlite sqlite3elide sqlcipher capnp hiredis leveldb)
+COMPONENTS=(zlib zlib-ng zstd libjpeg-turbo openblas brotli snappy lz4 crc32c openssl aws-lc sqlite sqlite3elide sqlcipher capnp hiredis leveldb)
 
 component_var() { local v="${1//-/_}"; printf 'BUILD_%s\n' "${v^^}"; }
 component_fn()  { printf 'build_%s\n' "${1//-/_}"; }
@@ -36,6 +36,8 @@ component_artifact() {
   case "$1" in
     zlib|zlib-ng) echo lib/libz.a ;;
     zstd) echo lib/libzstd.a ;;
+    libjpeg-turbo) echo lib/libjpeg.a ;;
+    openblas) echo lib/libopenblas.a ;;
     brotli) echo lib/libbrotlidec.a ;;
     snappy) echo lib/libsnappy.a ;;
     lz4) echo lib/liblz4.a ;;
@@ -56,6 +58,8 @@ component_link() {
   case "$1" in
     zlib|zlib-ng) echo "HAVE_ZLIB|-lz" ;;
     zstd) echo "HAVE_ZSTD|-lzstd" ;;
+    libjpeg-turbo) echo "HAVE_LIBJPEG|-ljpeg" ;;
+    openblas) echo "HAVE_OPENBLAS|-lopenblas -lm -lpthread" ;;
     brotli) echo "HAVE_BROTLI|-lbrotlidec -lbrotlicommon" ;;
     snappy) echo "HAVE_SNAPPY|-lsnappy" ;;
     lz4) echo "HAVE_LZ4|-llz4" ;;

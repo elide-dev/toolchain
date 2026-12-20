@@ -1,0 +1,45 @@
+# local: emit AArch64 BTI landing pads, GNU property note, and non-exec stack note in ELF assembly kernels.
+
+OpenBLAS's ARM64 PROLOGUE macro in common_arm64.h emits no `bti c` landing pad and
+no `.note.gnu.property` / `.note.GNU-stack` section, causing `check_cf_markers` to
+fail on linux-arm64 and silently clearing BTI on consumers linking libopenblas.a.
+Emit `hint #34` (`bti c`) at every PROLOGUE entry and a single BTI property note
+per translation unit when targeting ELF with `__ARM_FEATURE_BTI_DEFAULT`.
+
+--- a/common_arm64.h
++++ b/common_arm64.h
+@@ -151,14 +151,34 @@
+ 
+ #if defined(ASSEMBLER) && !defined(NEEDPARAM)
+ 
++#if defined(__ELF__)
++#if defined(__ARM_FEATURE_BTI_DEFAULT)
++	.pushsection .note.gnu.property, "a"
++	.balign 8
++	.long 4
++	.long 16
++	.long 5
++	.asciz "GNU"
++	.long 0xc0000000
++	.long 4
++	.long 1
++	.long 0
++	.popsection
++#endif
++	.section .note.GNU-stack,"",%progbits
++#endif
++
+ .macro PROLOGUE 
+ 	.text ;
+ 	.p2align 2 ;
+ 	.global	REALNAME ;
+ #if !defined(__APPLE__) && !defined(_WIN32)
+ 	.type	REALNAME, %function ;
+ #endif
+ REALNAME:
++#if defined(__ELF__) && defined(__ARM_FEATURE_BTI_DEFAULT)
++	hint #34 ;
++#endif
+ .endm
+ 
+ 

@@ -1,0 +1,6 @@
+# OpenBLAS legacy_exec (driver/others/blas_server.c) dispatches threaded level-1
+# BLAS kernels defined as `int CNAME(10 args)` through a `void (*)(11 args)`
+# function pointer. Clang -fsanitize=cfi-icall traps on the return-type and
+# arity mismatch when threaded axpy/scal executes (e.g. daxpy with n > 10000).
+[cfi-icall]
+fun:legacy_exec
