@@ -34,8 +34,14 @@ if [ "$(uname -s)" = Darwin ]; then
   "${toolchain}/bin/arm64-apple-darwin-clang" -O2 -dynamiclib -I"${toolchain}/include" \
     -Wno-deprecated-declarations -o "${out}/${name}" "${here}/llvm_c_facade.c" "${libs[@]}" \
     -Wl,-install_name,"@rpath/${name}" -Wl,-exported_symbols_list,"$exports" \
-    -Wl,-undefined,error -Wl,-dead_strip -Wl,-S \
+    -Wl,-undefined,error -Wl,-dead_strip \
     -lc++ -lz -lm -lcurses -framework CoreFoundation
+  # Stage 10 compiles LLVM with -g. Keep its archive member references until
+  # stage 90 runs dsymutil. Passing -S to ld64.lld drops the entire debug map.
+  if ! "${toolchain}/bin/dsymutil" --symtab "${out}/${name}" | LC_ALL=C grep -E 'N_OSO.*libLLVMCore\.a\(' >/dev/null; then
+    echo "build-libLLVM-C.sh: ${name} has no debug map for LLVMCore" >&2
+    exit 1
+  fi
   ln -sf "${name}" "${out}/libLLVM-C.dylib"
   echo "${out}/${name}"
   exit 0
