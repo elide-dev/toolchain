@@ -261,6 +261,7 @@ elide-toolchain/
     clang/<major>/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a   # every bundle
     <triple>/libc++.a libc++abi.a libunwind.a  # Linux
     <triple>/shared/libc++.so* libc++abi.so* libunwind.so*  # Linux gnu, for runtime loading only
+    libLLVM-C.<major>.<minor>.dylib, libLLVM-C.dylib  # macOS arm64
     libLLVM-C.so.<major>.<minor>, libLLVM-C.so  # Linux: LLVM's C API as a shared library (seam/llvm-c)
   rust/                                   # official Rust toolchain of `rustversion`
     bin/ rustc cargo rustdoc ...
@@ -280,7 +281,12 @@ elide-toolchain/
     sanitizers/<triple>-<san>.cfg         # sanitizer runtime layer
 ```
 
-Each release also carries `llvm-c-ffm-<version>.jar` and `llvm-c-ffm-<version>-sources.jar` (+ `.sha256`), a Java FFM binding of `lib/libLLVM-C.so`; see `seam/llvm-c/README.md`.
+Windows x86-64 consumers of the LLVM C API can download
+`elide-toolchain-<version>-windows-amd64-llvm-c.tar.xz` and its `.sha256`.
+The archive contains `elide-toolchain/lib/LLVM-C.dll`, headers and LLVM command-line tools.
+A Windows SDK and host compiler remain separate requirements for building applications.
+
+Each release also carries `llvm-c-ffm-<version>.jar` and `llvm-c-ffm-<version>-sources.jar` (+ `.sha256`), a Java FFM binding of the host LLVM C library; see `seam/llvm-c/README.md`.
 
 The [Safe C add-on](safe-c.md) (`…-<os>-<arch>-safe-c.tar.xz`, every platform; `elide-toolchain addon install safe-c`) adds `libexec/safe-c/` (its clang and resource directory), `share/safe-c/` and the `bin/[<triple>-]safecc`, `bin/[<triple>-]safec++` checkers.
 

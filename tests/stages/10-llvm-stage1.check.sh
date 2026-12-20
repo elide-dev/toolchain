@@ -24,6 +24,8 @@ else
   assert_file "$BUNDLE_DIR/lib/clang/$LLVM_MAJOR/lib/darwin/libclang_rt.osx.a"
   assert_file "$BUNDLE_DIR/lib/clang/$LLVM_MAJOR/lib/darwin/libclang_rt.profile_osx.a"
   assert_file "$BUNDLE_DIR/bin/ld64.lld"
+  assert_file "$BUNDLE_DIR/lib/libLLVM-C.${LLVM_VERSION%.*}.dylib"
+  assert_eq "$(readlink "$BUNDLE_DIR/lib/libLLVM-C.dylib")" "libLLVM-C.${LLVM_VERSION%.*}.dylib"
   assert_file "$BUNDLE_DIR/bin/$t.cfg"
   bad="$(otool -L "$BUNDLE_DIR/bin/clang" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/|@rpath/|@loader_path/|@executable_path/)' || true)"
   assert_eq "$bad" "" "clang links only system dylibs"

@@ -643,37 +643,55 @@ check_relocatable() {
   rm -rf "$VERIFY_DIR/reloc test"
 }
 
-# check_llvm_c ROOT — lib/libLLVM-C.so (seam/llvm-c, Linux): versioned SONAME and dev symlink,
-# nothing left unresolved but libc's, every function llvm_c.seam binds exported, and a program
-# built against it creates, optimizes and emits a module for the host.
+# Check the extracted host library and exercise a bitcode round trip and native object emission.
 check_llvm_c() {
-  local root="$1" so lib t tmp out bad=""
-  so="libLLVM-C.so.${LLVM_VERSION%.*}"
+  local root="$1" so lib t tmp out bad="" link minos
+  local loader=()
+  if [ "$HOST_OS" = darwin ]; then
+    so="libLLVM-C.${LLVM_VERSION%.*}.dylib"
+    link=libLLVM-C.dylib
+    t="$ALL_TARGETS"
+    loader=("-Wl,-rpath,@loader_path/../lib")
+  else
+    so="libLLVM-C.so.${LLVM_VERSION%.*}"
+    link=libLLVM-C.so
+    t="$(bundle_triple_for_libc gnu)"
+  fi
   lib="$root/lib/$so"
-  t="$(bundle_triple_for_libc gnu)"
-  if [ ! -f "$lib" ] || [ "$(readlink "$root/lib/libLLVM-C.so")" != "$so" ]; then
-    fail "libLLVM-C" "missing lib/$so or its lib/libLLVM-C.so symlink"; return
+  if [ ! -f "$lib" ] || [ "$(readlink "$root/lib/$link")" != "$so" ]; then
+    fail "libLLVM-C" "missing lib/$so or its lib/$link symlink"; return
   fi
   tmp="$(mktemp -d)"
-  "$root/bin/llvm-readelf" -d "$lib" > "$tmp/dyn"
-  grep -qF "Library soname: [$so]" "$tmp/dyn" || bad="${bad}SONAME is not $so; "
-  "$root/bin/llvm-nm" -D --undefined-only "$lib" > "$tmp/undef"
-  # Only libc's versioned symbols and weak hooks (crt registration, ZSTD_trace_*) may stay undefined.
-  if awk '$1 == "U" && $2 !~ /@/' "$tmp/undef" | grep -q .; then
-    bad="${bad}unresolved: $(awk '$1 == "U" && $2 !~ /@/ { print $2 }' "$tmp/undef" | head -5 | xargs); "
+  if [ "$HOST_OS" = darwin ]; then
+    [ "$(otool -D "$lib" | tail -1)" = "@rpath/$so" ] || bad="${bad}wrong install name; "
+    minos="$(vtool -show-build "$lib" | awk '/minos/ && !m {m = $2} END {print m}')"
+    if [ -z "$minos" ] || version_lt "$MACOS_MIN" "$minos"; then bad="${bad}unexpected minos $minos; "; fi
+    if otool -L "$lib" | tail -n +3 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/)' > "$tmp/deps"; then
+      bad="${bad}non-system dependency: $(head -3 "$tmp/deps" | xargs); "
+    fi
+    "$root/bin/llvm-nm" -g --defined-only -j "$lib" | sed 's/^_//' | LC_ALL=C sort -u > "$tmp/have"
+  else
+    "$root/bin/llvm-readelf" -d "$lib" > "$tmp/dyn"
+    grep -qF "Library soname: [$so]" "$tmp/dyn" || bad="${bad}SONAME is not $so; "
+    "$root/bin/llvm-nm" -D --undefined-only "$lib" > "$tmp/undef"
+    # Only libc's versioned symbols and weak hooks (crt registration, ZSTD_trace_*) may stay undefined.
+    if awk '$1 == "U" && $2 !~ /@/' "$tmp/undef" | grep -q .; then
+      bad="${bad}unresolved: $(awk '$1 == "U" && $2 !~ /@/ { print $2 }' "$tmp/undef" | head -5 | xargs); "
+    fi
+    "$root/bin/llvm-nm" -D --defined-only "$lib" | awk '{ print $3 }' | LC_ALL=C sort -u > "$tmp/have"
   fi
-  "$root/bin/llvm-nm" -D --defined-only "$lib" | awk '{ print $3 }' | LC_ALL=C sort -u > "$tmp/have"
   sed -n 's/^import [^ ]* symbol=\([^ ]*\).*/\1/p' "$ROOT_DIR/seam/llvm-c/llvm_c.seam" | LC_ALL=C sort -u > "$tmp/want"
   if [ -n "$(LC_ALL=C comm -23 "$tmp/want" "$tmp/have")" ]; then
     bad="${bad}not exported: $(LC_ALL=C comm -23 "$tmp/want" "$tmp/have" | head -5 | xargs); "
   fi
-  if ! "$root/bin/$t-clang" -Werror -I"$root/include" "$ROOT_DIR/tests/fixtures/llvm-c.c" -o "$tmp/probe" \
-      -L"$root/lib" -lLLVM-C 2>"$tmp/err"; then
+  # Move the probe and its dependency away from the installation path.
+  mkdir -p "$tmp/bin" "$tmp/lib"
+  cp "$lib" "$tmp/lib/"
+  if ! "$root/bin/$t-clang" -Werror -I"$root/include" "$ROOT_DIR/tests/fixtures/llvm-c.c" -o "$tmp/bin/probe" \
+      "${loader[@]}" -L"$root/lib" -lLLVM-C 2>"$tmp/err"; then
     bad="${bad}fixture: $(head -3 "$tmp/err" | xargs); "
-  else
-    # LD_BIND_NOW: a symbol left unresolved fails at load, as with dlopen(RTLD_NOW), not at first call.
-    out="$(LD_BIND_NOW=1 LD_LIBRARY_PATH="$root/lib" "$tmp/probe" 2>&1 || true)"
-    [ "$out" = "libLLVM-C ok" ] || bad="${bad}fixture: $(head -3 <<< "$out" | xargs); "
+  elif ! out="$(LD_BIND_NOW=1 LD_LIBRARY_PATH="$tmp/lib" "$tmp/bin/probe" 2>&1)" || [ "$out" != "libLLVM-C ok" ]; then
+    bad="${bad}fixture: $(head -3 <<< "$out" | xargs); "
   fi
   rm -rf "$tmp"
   if [ -z "$bad" ]; then pass "libLLVM-C"; else fail "libLLVM-C" "$bad"; fi
@@ -770,7 +788,8 @@ run_all_checks() {
     esac
   done
   check_wasm "$root"
-  if [ "$HOST_OS" = linux ]; then check_llvm_c "$root"; check_containers "$root"; else check_darwin_dylibs "$root"; fi
+  check_llvm_c "$root"
+  if [ "$HOST_OS" = linux ]; then check_containers "$root"; else check_darwin_dylibs "$root"; fi
   run_feature_checks "$root"
   check_relocatable "$root"
   run_sanitizer_addon_checks "$root"

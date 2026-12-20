@@ -89,6 +89,12 @@ jobs:
             if [ -f "$a" ] && [ -f "$a.sha256" ]; then echo "ok $a"; else echo "::error::missing $a(.sha256)"; missing=1; fi
           done
           exit "$missing"
+      - name: "Verify Windows LLVM C API package"
+        working-directory: dist
+        run: |
+          asset="elide-toolchain-${GITHUB_REF_NAME#v}-windows-amd64-llvm-c.tar.xz"
+          test -s "$asset"
+          sha256sum -c "$asset.sha256"
       - name: "Verify LLVM C API binding"
         # The linux-amd64 build job ships the Java binding of lib/libLLVM-C.so (scripts/llvm-c-ffm.sh).
         run: |

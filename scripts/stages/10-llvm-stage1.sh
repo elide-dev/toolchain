@@ -178,4 +178,5 @@ llvm_darwin() {
   cmake --build "$b" -j "$JOBS"
   cmake --install "$b"
   install_frontends "$BUNDLE_DIR"
+  bash "$ROOT_DIR/seam/llvm-c/build-libLLVM-C.sh" "$BUNDLE_DIR" "$BUNDLE_DIR/lib"
 }

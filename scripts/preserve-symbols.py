@@ -33,12 +33,15 @@ for path in sorted(bundle.rglob("*")):
     if not module or module["kind"] != "module":
         continue
     shipped_tool = path.parent == bundle / "bin"
+    # The LLVM C dylib's debug map names build-time archives. Strip it only
+    # after the matching dSYM has been verified and retained.
+    llvm_c_dylib = module["format"] == "macho" and path.parent == bundle / "lib" and path.match("libLLVM-C.*.dylib")
     # Mach-O normally carries a debug map, with DWARF still in link inputs.
     # Its absence from the dylib is not evidence that no dSYM can be retained.
     if not shipped_tool and not module["dwarf"] and module["format"] != "macho":
         gaps.append({"path": str(path.relative_to(bundle)), "reason": "no supported embedded DWARF inspection; see distribution format/provenance gaps"})
         continue
-    preservation.preserve(path, symbols, strip=shipped_tool,
+    preservation.preserve(path, symbols, strip=shipped_tool or llvm_c_dylib,
                           stage="final link; before stage-90 stripping; no address rewrite")
 symbols.mkdir(parents=True, exist_ok=True)
 (symbols / "preservation-gaps.json").write_text(json.dumps(gaps, indent=2) + "\n")
