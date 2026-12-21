@@ -6,3 +6,8 @@ self-hosted-runner:
     - linux-amd64-toolchain-release
     - linux-arm64-toolchain-release
     - darwin-arm64-toolchain-release
+paths:
+  '.github/workflows/*.{yml,yaml}':
+    ignore:
+      # actionlint 1.7.12 predates GitHub's repository-relative action syntax.
+      - '^specifying action "(?:\$/\.github/actions/ingest\-symbol\-batch|\$/action)" in invalid format because ref is missing\.'
