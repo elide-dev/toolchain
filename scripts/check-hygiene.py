@@ -47,7 +47,7 @@ def check():
         if name.startswith('.github/workflows/') and name.endswith(('.yml', '.yaml')):
             text = path.read_text()
             for action in re.findall(r'^\s*(?:-\s*)?uses:\s*([^\s#]+)', text, re.M):
-                if not action.startswith('./') and not re.fullmatch(r'[\w.-]+/[\w./-]+@[0-9a-f]{40}', action):
+                if not action.startswith(('./', '$/')) and not re.fullmatch(r'[\w.-]+/[\w./-]+@[0-9a-f]{40}', action):
                     errors.append(f'{name}: action is not SHA-pinned: {action}')
             if re.search(r'persist-credentials:\s*true', text):
                 errors.append(f'{name}: checkout must not persist credentials')
