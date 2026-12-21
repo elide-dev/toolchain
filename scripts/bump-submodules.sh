@@ -19,11 +19,11 @@ source "$ROOT_DIR/versions.env"
 #   default: tip of the remote's default branch
 #   release: pinned published LLVM release (bootstrap assets updated separately)
 # Held to an exact revision (change in lockstep with the consumer pin named beside it):
-#   aws-lc  v5.12.0       = the aws-lc vendored by aws-lc-sys 0.47.0 (consumer requirement); ACCP
+#   aws-lc  v5.19.0       = aws-lc-sys system library with matching generated bindings; ACCP
 #                           must be rebuilt against the same symbols (AWS_LC_SYS_NO_PREFIX)
 #   sqlite  match the exact elide-tools/sqlite gitlink in SQLITE_JNI_REV (jdbc 3.54.1.0)
 SPEC='
-aws-lc|tag|v5\.12\.0
+aws-lc|tag|v5\.19\.0
 brotli|tag|v[0-9]+\.[0-9]+\.[0-9]+
 capnp|tag|v1\.[0-9]+\.[0-9]+
 cflags|branch|main

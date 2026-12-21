@@ -31,6 +31,7 @@
 #endif
 #ifdef HAVE_CRYPTO
 #include <openssl/crypto.h>
+#include <string.h>
 #endif
 #ifdef HAVE_MIMALLOC
 #include <mimalloc.h>
@@ -104,7 +105,15 @@ int main(void) {
   printf("crc32c %u\n", crc32c_value((const uint8_t *)"abc", 3));
 #endif
 #ifdef HAVE_CRYPTO
-  printf("crypto %s\n", OpenSSL_version(OPENSSL_VERSION));
+  const char *crypto_version = OpenSSL_version(OPENSSL_VERSION);
+  printf("crypto %s\n", crypto_version);
+#ifdef OPENSSL_IS_AWSLC
+  if (strcmp(crypto_version, "AWS-LC " AWSLC_VERSION_NUMBER_STRING) != 0) {
+    fprintf(stderr, "AWS-LC header/library mismatch: expected %s, got %s\n",
+            AWSLC_VERSION_NUMBER_STRING, crypto_version);
+    return 1;
+  }
+#endif
 #endif
 #ifdef HAVE_MIMALLOC
   void *p = mi_malloc(16);

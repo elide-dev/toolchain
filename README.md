@@ -116,7 +116,7 @@ Do not add `-lstdc++`. Linux libraries contain native code and LLVM bitcode;
 macOS libraries require the bundled LLVM linker.
 
 For Rust cross-language LTO with `2026.11.8` (LLVM 23.1.4), use its bundled Rust
-toolchain, `nightly-2026-10-09`. For a bundle built with LLVM 23.1.6, pin
+toolchain, `nightly-2026-10-09`. For a bundle built with LLVM 23.1.6 or 23.1.8, pin
 `beta-2026-11-28` (Rust 1.101.0-beta.4) in your downstream project. Use the
 [Rust linker flags](docs/reference.md#rust) with either pin.
 

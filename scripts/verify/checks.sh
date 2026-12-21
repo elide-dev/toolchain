@@ -79,6 +79,12 @@ check_components() {
     fail "components $t" "$(head -5 "$tmp/err")"
   fi
   rm -rf "$tmp"
+  if component_enabled aws-lc; then
+    local bindings="$root/sysroot/$t/usr/share/aws-lc-rust" file
+    for file in CMakeLists.txt rust_bindings.cmake rust_wrapper.h.in LICENSE; do
+      [ -s "$bindings/$file" ] || fail "AWS-LC binding generator $t" "missing $file"
+    done
+  fi
   check_sqlite_authorizer "$root" "$t"
   if component_enabled sqlite3elide && [ "$(triple_os "$t")" = linux ]; then
     check_sqlite_sections "$root" "$t"

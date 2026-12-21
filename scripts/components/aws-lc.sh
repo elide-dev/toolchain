@@ -15,4 +15,9 @@ build_aws_lc() {
     fresh_dir "$shared"
     cmake_target "$t" "$src" "$shared" "$prefix" "${common[@]}" -DBUILD_SHARED_LIBS=ON
   fi
+  # Consumers can generate bindings per target with their own bindgen and libclang.
+  local dest="$prefix/share/aws-lc-rust"
+  mkdir -p "$dest"
+  install -m 0644 "$ROOT_DIR/src/aws-lc-rust/CMakeLists.txt" "$src/LICENSE" \
+    "$src/cmake/rust_bindings.cmake" "$src/cmake/rust_wrapper.h.in" "$dest/"
 }
