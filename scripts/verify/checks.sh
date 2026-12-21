@@ -94,10 +94,14 @@ check_sqlite_sections() {
   if ! sections="$("$1/bin/llvm-readelf" -SW "$1/sysroot/$2/usr/lib/libsqlite3elide.a" 2>&1)"; then
     fail "$name" "cannot read libsqlite3elide.a"; return
   fi
-  if ! grep -Fq ' .text.sqlite3_open_v2 ' <<< "$sections" ||
-     ! grep -Fq ' .data.sqlite3Config ' <<< "$sections"; then
-    fail "$name" "expected separate SQLite function and data sections"; return
-  fi
+  # AArch64 can merge private globals such as sqlite3Config into .L_MergedGlobals.
+  # Probe public symbols for code, read-only data and writable zero-initialized data.
+  local section
+  for section in .text.sqlite3_open_v2 .rodata.sqlite3_version .bss.sqlite3_temp_directory; do
+    if ! grep -Fq " $section " <<< "$sections"; then
+      fail "$name" "missing separate $section section"; return
+    fi
+  done
   pass "$name"
 }
 
