@@ -160,7 +160,8 @@ the pinned fork and the pinned build bundle, so other native changes on main do 
 Those paths alone do not run the main native matrix. Outside releases ccache and downloads use the
 usual scopes with a `-safe-c` suffix (`main-safe-c`, `review-<PR>-safe-c`; see [CI](ci.md)), so a
 failed run resumes from its object cache; a release build uses the release pool's private,
-disposable caches. Outside releases the add-on is versioned as
-`SAFE_C_BUILD_BUNDLE` and verified over that release. A release builds it on the disposable
+disposable caches. When the same run builds a native bundle, the add-on uses
+that bundle's version and is verified against it. Standalone checks use
+`SAFE_C_BUILD_BUNDLE` for both. The compiler bootstrap pin remains unchanged. A release builds it on the disposable
 release pool, verifies it over the bundle the same release just built, attests it with the other
 release files and publishes it with its checksum; publication fails without all three.

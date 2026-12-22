@@ -28,16 +28,19 @@ jobs:
     uses: ./.github/workflows/job.bazel-rules.yml
     with:
       self-hosted: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+  # Selected add-ons pair with this run. Allow a skipped build for add-on-only changes.
   safe-c:
-    needs: [changes, unit]
-    if: needs.changes.outputs.safe_c == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    needs: [changes, unit, build]
+    if: needs.changes.outputs.safe_c == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && !cancelled() && !failure() && (needs.build.result == 'skipped' || needs.build.outputs.version != '')
     uses: ./.github/workflows/job.safe-c.yml
+    with:
+      version: ${{ needs.build.outputs.version || '' }}
   cosmo:
-    needs: [changes, unit]
-    # Only its own inputs: the add-on repackages pinned upstream binaries and is verified over the
-    # pinned released bundle. Releases build it and block publication on it.
-    if: needs.changes.outputs.cosmo == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    needs: [changes, unit, build]
+    if: needs.changes.outputs.cosmo == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && !cancelled() && !failure() && (needs.build.result == 'skipped' || needs.build.outputs.version != '')
     uses: ./.github/workflows/job.cosmo.yml
+    with:
+      version: ${{ needs.build.outputs.version || '' }}
   gate:
     name: Gate
     if: always()
