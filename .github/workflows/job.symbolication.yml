@@ -44,7 +44,7 @@ jobs:
       SYMBOL_INGEST_PLATFORM: linux-amd64
     steps:
       - name: "Setup: Harden runner"
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - name: "Setup: Checkout"
@@ -55,7 +55,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gdb tcl
       - name: Install the existing qualified symbol reader toolchain
         id: tools
-        uses: elide-dev/toolchain/action@5034210862a519564a1c3a61d5c7f8d6b3338c5f # qualified reader; toolchain 2026.10.0
+        uses: elide-dev/toolchain/action@d488c080074f4ee8d14a7b1daf18d266d42b93c6 # qualified reader; toolchain 2026.10.0
         with:
           version: 2026.10.0
           target: x86_64-unknown-linux-gnu

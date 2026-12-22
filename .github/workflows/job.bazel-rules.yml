@@ -34,7 +34,7 @@ jobs:
           - { platform: linux-amd64, runner: ubuntu-24.04, bazelisk-sha256: 37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1, bazel: LINUX_X86_64 }
           - { platform: linux-arm64, runner: ubuntu-24.04-arm, bazelisk-sha256: 202bd85dfd6b427187ffa0cf4892dbae7796ddd37a66f69c75519260492c4aaf, bazel: LINUX_ARM64 }
     steps:
-      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,7 +69,7 @@ jobs:
       # As in job.build.yml: harden-runner's agent supports Linux runners only.
       - name: "Setup: Harden Runner"
         if: runner.os == 'Linux'
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
