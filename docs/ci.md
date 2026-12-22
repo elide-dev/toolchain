@@ -41,6 +41,11 @@ path for the classifier. The Gate requires the job to succeed, or to be skipped 
 was not selected. Details:
 [Bazel](bazel.md).
 
+When a PR, merge queue or main build selects both a native bundle and an add-on,
+the add-on job waits for the bundle, uses its exact version and verifies the pair
+from the same run. A failed build or missing version blocks the pair. Standalone
+add-on checks use the pinned release when the native matrix is skipped.
+
 The Safe C add-on job (`job.safe-c.yml`) builds and verifies `…-safe-c.tar.xz` on the three
 pools when the classifier's `safe_c` output selects it (its stage, front-end, verify files, the
 `safe-c` gitlink, `SAFE_C_*` pins and the files they share with the main build), on main pushes
@@ -53,9 +58,8 @@ The cosmo add-on job (`job.cosmo.yml`) repackages and verifies `…-cosmo.tar.xz
 pools when the classifier's `cosmo` output selects it (stage 66, `src/cosmo/`,
 `src/patches/cosmocc/`, its fixtures, verify and sources scripts, its job, `COSMO*_` pins in
 `versions.env`, and the shared `build.sh`, `vars.sh`, `scripts/lib/`, `verify/checks.sh`), on main
-pushes that change those, and on releases, where publication waits for it. It builds no compiler: it
-pairs the add-on with `COSMO_PAIR_BUNDLE` (or, on a release, that release's bundle). linux-amd64 also
-re-fetches every pinned corresponding source; a release publishes them as
+pushes that change those, and on releases, where publication waits for it. Standalone checks use `COSMO_PAIR_BUNDLE`. Linux amd64 also
+fetches every pinned corresponding source and uploads them for paired builds as
 `…-cosmo-sources.tar.xz`. Its own paths alone skip the native matrix; its download cache uses a
 `-cosmo` scope suffix. Details: [Cosmo add-on](cosmo.md).
 

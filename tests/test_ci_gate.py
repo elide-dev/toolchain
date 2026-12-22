@@ -12,6 +12,39 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class GateTest(unittest.TestCase):
+    def test_addon_version_pairing(self):
+        workflows = ROOT / '.github/workflows'
+        build = (workflows / 'job.build.yml').read_text()
+        self.assertIn('version: ${{ steps.version.outputs.version }}', build)
+        self.assertIn('value: ${{ jobs.build.outputs.version }}', build)
+
+        def version(job, supplied):
+            step = job.split('      - name: "Setup: Version"\n', 1)[1]
+            script = textwrap.dedent(step.split('        run: |\n', 1)[1].split('\n      - name:', 1)[0])
+            output = subprocess.check_output(
+                ['bash', '-e', '-c', script], cwd=ROOT, text=True,
+                env={**os.environ, 'INPUT_VERSION': supplied, 'GITHUB_OUTPUT': '/dev/stdout'})
+            return output.strip().split('=', 1)[1]
+
+        dev = version(build, '')
+        self.assertIn('-dev.', dev)
+        for addon, pin in (('cosmo', 'COSMO_PAIR_BUNDLE'), ('safe-c', 'SAFE_C_BUILD_BUNDLE')):
+            job = (workflows / f'job.{addon}.yml').read_text()
+            with self.subTest(addon=addon):
+                self.assertEqual(version(job, dev), dev)
+                self.assertEqual(version(job, 'v2026.10.1'), '2026.10.1')
+                fallback = subprocess.check_output(
+                    ['bash', '-ec', f'. ./versions.env && echo "${pin}"'], cwd=ROOT, text=True)
+                self.assertEqual(version(job, ''), fallback.strip())
+                self.assertIn('test -s "$bundle.sha256"', job)
+            for workflow in ('on.pr.yml', 'on.push.yml', 'on.queue.yml'):
+                text = (workflows / workflow).read_text()
+                caller = text.split(f'  {addon}:\n', 1)[1].split('\n  gate:', 1)[0].split('\n  cosmo:', 1)[0]
+                with self.subTest(workflow=workflow, addon=addon):
+                    self.assertIn('needs: [changes, unit, build]', caller)
+                    self.assertIn("needs.build.result == 'skipped' || needs.build.outputs.version != ''", caller)
+                    self.assertIn("version: ${{ needs.build.outputs.version || '' }}", caller)
+
     def test_workflow_gates(self):
         success = {name: {'result': 'success'} for name in ('changes', 'unit', 'bazel', 'safe-c', 'cosmo', 'build', 'e2e')}
         docs = {**success, 'build': {'result': 'skipped'}, 'e2e': {'result': 'skipped'}}

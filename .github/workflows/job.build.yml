@@ -18,6 +18,10 @@ on:
         type: boolean
         default: false
   workflow_call:
+    outputs:
+      version:
+        description: "Version stamped into all bundle archives in this run"
+        value: ${{ jobs.build.outputs.version }}
     inputs:
       isolated-release:
         description: "Use the single-job release runner pool and private caches"
@@ -50,6 +54,8 @@ jobs:
       version: ${{ inputs.version }}
   build:
     name: "Bundle (${{ matrix.os }}-${{ matrix.arch }})"
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     # Release jobs always use the disposable pool; diagnostic selection changes only the platform.
     runs-on: ${{ inputs.isolated-release && matrix.release-runner || matrix.runner }}
     permissions:

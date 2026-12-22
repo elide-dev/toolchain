@@ -79,10 +79,36 @@ check_components() {
     fail "components $t" "$(head -5 "$tmp/err")"
   fi
   rm -rf "$tmp"
+  if component_enabled aws-lc; then
+    local bindings="$root/sysroot/$t/usr/share/aws-lc-rust" file
+    for file in CMakeLists.txt rust_bindings.cmake rust_wrapper.h.in LICENSE; do
+      [ -s "$bindings/$file" ] || fail "AWS-LC binding generator $t" "missing $file"
+    done
+  fi
   check_sqlite_authorizer "$root" "$t"
+  if component_enabled sqlite3elide && [ "$(triple_os "$t")" = linux ]; then
+    check_sqlite_sections "$root" "$t"
+  fi
   case " ${defs[*]} " in *" -DHAVE_CRYPTO "*) [ "$(triple_os "$t")" = linux ] && check_components_shared "$root" "$t" ;; esac
   if [ "$(triple_os "$t")" = linux ]; then check_components_pic "$root" "$t"; fi
   return 0
+}
+
+# Inspect native ELF sections in the base fat archive. Darwin and CFI use pure bitcode.
+check_sqlite_sections() {
+  local name="sqlite3elide sections $2" sections
+  if ! sections="$("$1/bin/llvm-readelf" -SW "$1/sysroot/$2/usr/lib/libsqlite3elide.a" 2>&1)"; then
+    fail "$name" "cannot read libsqlite3elide.a"; return
+  fi
+  # AArch64 can merge private globals such as sqlite3Config into .L_MergedGlobals.
+  # Probe public symbols for code, read-only data and writable zero-initialized data.
+  local section
+  for section in .text.sqlite3_open_v2 .rodata.sqlite3_version .bss.sqlite3_temp_directory; do
+    if ! grep -Fq " $section " <<< "$sections"; then
+      fail "$name" "missing separate $section section"; return
+    fi
+  done
+  pass "$name"
 }
 
 # PR #17: both authorizer entry points and their declarations must ship together.

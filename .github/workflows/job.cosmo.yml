@@ -3,7 +3,7 @@ name: "Job - Cosmo add-on"
 # The Cosmopolitan add-on (docs/cosmo.md, issue #81): stage 66 repackages the pinned cosmocc with
 # superconfigure's GCC/binutils and a wrapper to the bundle's clang (no compiler build), then
 # scripts/verify/cosmo.sh runs `cosmocc -mclang` and plain cosmocc over the bundle the add-on pairs
-# with: COSMO_PAIR_BUNDLE without a version, this release's own bundle with one. linux-amd64 also
+# with: COSMO_PAIR_BUNDLE for standalone checks, otherwise this run's own bundle. linux-amd64 also
 # fetches every pinned corresponding source (scripts/cosmo-sources.sh); a release publishes them.
 # Runs on the self-hosted pools: callers run it only for same-repository code, never forks or Dependabot.
 
@@ -12,7 +12,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: "Release version: pair with this workflow's elide-toolchain-<os>-<arch> bundle artifact"
+        description: "Bundle version: pair with this workflow's elide-toolchain-<os>-<arch> bundle artifact"
         required: false
         type: string
         default: ""
@@ -103,7 +103,7 @@ jobs:
           TOOLCHAIN_VERSION: ${{ steps.version.outputs.version }}
           PRUNE_BUILD_TREES: "yes"
         run: ./build.sh --clean --only 66-cosmo
-      - name: "Setup: Paired bundle (release)"
+      - name: "Setup: Paired bundle"
         if: inputs.version != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -116,7 +116,9 @@ jobs:
         run: |
           addon="dist/elide-toolchain-$TOOLCHAIN_VERSION-$OS_ARCH-cosmo.tar.xz"
           if [ -n "$INPUT_VERSION" ]; then
-            bash scripts/verify/cosmo.sh "paired/elide-toolchain-$TOOLCHAIN_VERSION-$OS_ARCH.tar.xz" "$addon"
+            bundle="paired/elide-toolchain-$TOOLCHAIN_VERSION-$OS_ARCH.tar.xz"
+            test -s "$bundle.sha256"
+            bash scripts/verify/cosmo.sh "$bundle" "$addon"
           else
             bash scripts/verify/cosmo.sh --pinned "$addon"
           fi
@@ -136,7 +138,7 @@ jobs:
           overwrite: true
           if-no-files-found: error
           path: dist/*-cosmo.tar.xz*
-      - name: "Artifact: Corresponding sources (release)"
+      - name: "Artifact: Corresponding sources (paired build)"
         if: inputs.version != '' && matrix.os == 'linux' && matrix.arch == 'amd64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

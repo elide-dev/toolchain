@@ -97,9 +97,38 @@ eval "$(elide-toolchain env --target x86_64-unknown-linux-gnu)"
 
 **Bazel.** The `elide_toolchain` module in `bzl/` registers a cc toolchain per bundle triple ([Bazel](bazel.md)). In your own cc toolchain, use the bundle's `<triple>-clang`/`-clang++` as the compiler and linker. Turn on ThinLTO with the `thin_lto` feature (`--features=thin_lto`) or with `-flto=thin` in `copts` and `linkopts`. Starting with 2026.11.5, Linux index-only links (`--thinlto-index-only[=path]` or the `-plugin-opt` alias, forwarded by `-Wl,` or `-Xlinker`) do not enable fat-object bitcode by default. Both joined and split plugin options are recognized, including Bazel's `-Wl,-plugin-opt,thinlto-index-only=path`; 2026.11.4 missed that split form. Project bitcode still participates in distributed ThinLTO; sysroot archives use their native members at indexing time, so `.imports` never gains their absolute archive-member paths ([#18](https://github.com/elide-dev/toolchain/issues/18)). Ordinary in-process links retain the fat-LTO default. Do not add `-ffat-lto-objects` or `-Wl,--fat-lto-objects` to distributed index actions: explicit opt-ins still win. On 2026.11.2 or 2026.11.4, pass `--linkopt=-fno-fat-lto-objects` as a workaround; `--linkopt=-Wl,--no-fat-lto-objects` also works when placed after an explicit linker opt-in. Ensure the option reaches the LTO indexing action in your cc toolchain. For in-process links that are LTO only through Rust bitcode, add `--linkopt=-Wl,--fat-lto-objects`. To check a target, inspect its link/index arguments with `bazel aquery`, then run them with `-###` added.
 
-**SQLite for Elide.** `libsqlite3elide.a` is SQLite (`SQLITE_VERSION` in `versions.env`, aligned with the sqlite-jdbc jar Elide ships) with the [sqlite-jni](https://github.com/elide-tools/sqlite-jni) shim (`sqlite_*` entry points that Elide's Rust JNI layer forwards to) compiled into the amalgamation, built with `SQLITE_GVM_STATIC` and sqlite-jdbc's compile options (`MAX_ATTACHED=25`, `MAX_VARIABLE_NUMBER=250000`, `API_ARMOR`, FTS3/FTS5, RTREE, STAT4, geopoly, column metadata, update/delete limit; math functions off). It replaces sqlite-jni's release tarballs: `lib/libsqlite3elide.a` and `include/{sqlite3.h,sqlite3ext.h,sqlite3jni.h}` sit in each sysroot's `usr/`, with `sqlite3elide.pc`. `sqlite3jni.h` includes `<jni.h>`, which comes from the consumer's JDK.
+**SQLite for Elide.** `libsqlite3elide.a` is SQLite (`SQLITE_VERSION` in `versions.env`, aligned with the sqlite-jdbc jar Elide ships) with the [sqlite-jni](https://github.com/elide-tools/sqlite-jni) shim (`sqlite_*` entry points that Elide's Rust JNI layer forwards to) compiled into the amalgamation, built with `SQLITE_GVM_STATIC` and sqlite-jdbc's compile options (`MAX_ATTACHED=25`, `MAX_VARIABLE_NUMBER=250000`, `API_ARMOR`, FTS3/FTS5, RTREE, STAT4, geopoly, column metadata, update/delete limit; math functions off). The [Elide SQLite fork](https://github.com/elide-tools/sqlite/tree/a4ba0a65e682d22f1d489d326b6cdd0292dc0000) keeps destructor comparisons from producing references just before functions during optimization. The bundle keeps function and data sections, Linux fat ThinLTO and Darwin pure bitcode. It replaces sqlite-jni's release tarballs: `lib/libsqlite3elide.a` and `include/{sqlite3.h,sqlite3ext.h,sqlite3jni.h}` sit in each sysroot's `usr/`, with `sqlite3elide.pc`. `sqlite3jni.h` includes `<jni.h>`, which comes from the consumer's JDK.
 
 C++ implies libc++ on every target; there is no libstdc++ in the bundle, so drop any `-lstdc++`. Linux gnu bundles also ship shared `libc++.so.1`, `libc++abi.so.1` and `libunwind.so.1` in `lib/<triple>/shared/` (glibc 2.17 floor, `$ORIGIN` runpath) for programs that load the C++ runtime at run time, such as GraalVM's Sulong. The cfg never selects them: C++ links stay static unless you pass `-L<bundle>/lib/<triple>/shared` and ship or `-rpath` the libraries yourself.
+
+### AWS-LC Rust bindings
+
+The default sysroots contain AWS-LC 5.19.0. The [Rust 1.20.0 wrapper](https://github.com/aws/aws-lc-rs/releases/tag/v1.20.0)
+uses `aws-lc-sys` 0.48.0, whose bundled sources are 5.16.0. To link the
+toolchain copy, generate bindings from the target's installed headers and
+select [system mode](https://github.com/aws/aws-lc-rs/blob/v1.20.0/aws-lc-sys/README.md).
+This requires CMake 3.20+, bindgen-cli (tested with 0.72.1) and libclang.
+Use a fresh output directory per target and toolchain version.
+
+```sh
+target=x86_64-unknown-linux-gnu
+prefix="$ELIDE_TOOLCHAIN_HOME/sysroot/$target/usr"
+out="$(mktemp -d)"
+cmake -S "$prefix/share/aws-lc-rust" -B "$out"
+BINDGEN_EXTRA_CLANG_ARGS="--target=$target --sysroot=\"$prefix/..\"" \
+  cmake --build "$out" --target rust_bindings
+export AWS_LC_SYS_SYSTEM_DIR="$prefix"
+export AWS_LC_SYS_SYSTEM_BINDINGS="$out/aws_lc_bindings.rs"
+export AWS_LC_SYS_STATIC=1 AWS_LC_SYS_NO_PREFIX=1
+cargo build --target "$target"
+```
+
+Scope these variables to the target build. Use the corresponding target
+sysroot for libclang, especially for musl. Rebuild the ACCP JNI adapter
+against the same headers and archives before adopting the bundle. Check
+the linked version with `OpenSSL_version(OPENSSL_VERSION)` and run the
+runtime TLS and ACCP tests on each target. Changing only the Cargo versions
+leaves the vendored AWS-LC in use.
 
 ### WebAssembly
 
@@ -113,7 +142,7 @@ clang links with the bundle's `wasm-ld` and the shipped builtins. The builtins a
 
 ### Rust
 
-For downstream projects using an Elide bundle built with LLVM 23.1.6, pin
+For downstream projects using an Elide bundle built with LLVM 23.1.6 or 23.1.8, pin
 `beta-2026-11-28`. This [Rust 1.101.0-beta.4 snapshot](https://static.rust-lang.org/dist/2026-11-28/channel-rust-beta.toml)
 uses [LLVM 23.1.6](https://github.com/rust-lang/llvm-project/blob/08ec928a5bd1866f4008c8ad216166ca685fd380/cmake/Modules/LLVMVersion.cmake).
 Set the dated channel in your project's `rust-toolchain.toml`.
@@ -344,7 +373,6 @@ from a renamed bundle under a path containing spaces, checking standard-library 
 resolution, diagnostics, definition and rename for each target. LLVM license notices and
 an explicit clangd SBOM entry accompany it.
 
-See [2026.11 dependency migration](notes/2026-11-dependency-migration.md) for the
-required Elide consumer updates (AWS-LC, ACCP and SQLite).
+See [AWS-LC Rust bindings](#aws-lc-rust-bindings) for current consumer requirements.
 
 **glibc and DT_RELR.** `cflags/linux.txt` carries `-Wl,-z,pack-relative-relocs`, which makes lld emit a `GLIBC_ABI_DT_RELR` version need (glibc 2.36+). The build removes that flag for gnu triples whenever the glibc floor is below 2.36. Consumers applying the cflags profile themselves to gnu targets must drop it too, or their binaries will not load on older glibc.

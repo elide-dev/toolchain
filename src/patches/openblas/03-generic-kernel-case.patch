@@ -1,0 +1,22 @@
+OpenBLAS 0.3.34 normalizes TARGET to uppercase, but the generic kernel
+table has a lowercase suffix on case-sensitive filesystems (MSan).
+Match the generic GEMM3M exclusion too. This target has no 3M copy strides.
+
+--- a/kernel/CMakeLists.txt
++++ b/kernel/CMakeLists.txt
+@@ -39,3 +39,7 @@
+     ParseMakefileVars("${KERNELDIR}/KERNEL")
+-    ParseMakefileVars("${KERNELDIR}/KERNEL.${TARGET_CORE}")
++    if ("${TARGET_CORE}" STREQUAL "GENERIC")
++        ParseMakefileVars("${KERNELDIR}/KERNEL.generic")
++    else ()
++        ParseMakefileVars("${KERNELDIR}/KERNEL.${TARGET_CORE}")
++    endif ()
+     SetDefaultL1()
+--- a/cmake/system.cmake
++++ b/cmake/system.cmake
+@@ -889,3 +889,3 @@
+-  if (${CORE} STREQUAL "generic")
++  if ("${CORE}" STREQUAL "generic" OR "${CORE}" STREQUAL "GENERIC")
+     set(USE_GEMM3M 0)
+   endif ()

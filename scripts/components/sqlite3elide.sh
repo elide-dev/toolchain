@@ -4,9 +4,8 @@
 # libsqlite3elide: SQLite with the sqlite-jni shim (sqlite_* entry points behind Elide's Rust JNI
 # layer, elide-tools/sqlite-jni) compiled into the amalgamation; the drop-in for sqlite-jni's
 # release archives (lib/libsqlite3elide.a + include/{sqlite3.h,sqlite3ext.h,sqlite3jni.h}).
-# Configure options follow sqlite-jni. Its SQLITE_* list never reached the compiler there (bare
-# NAME=VALUE configure arguments; its shipped archive reports the defaults); here it goes in as
-# -D, matching the compile options of upstream sqlite-jdbc's native library.
+# Keep the defines aligned with sqlite-jni defines.txt. The common profile supplies
+# -ffunction-sections and -fdata-sections. Keep bundle LTO policy on all targets.
 sqlite3elide_defines() {
   printf -- '-DSQLITE_%s\n' CORE=1 DEFAULT_FILE_PERMISSIONS=0666 DEFAULT_MEMSTATUS=0 \
     DISABLE_PAGECACHE_OVERFLOW_STATS=1 ENABLE_API_ARMOR=1 ENABLE_COLUMN_METADATA=1 \
@@ -33,7 +32,6 @@ build_sqlite3elide() {
   local t="$1" prefix="$2" src defs=()
   src="$(stage_source sqlite "$t")"
   fetch_sqlite3elide_inputs "$src"
-  apply_patches sqlite-jni "$src"
   mapfile -t defs < <(sqlite3elide_defines)
   (
     cd "$src" || exit 1

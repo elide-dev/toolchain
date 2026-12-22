@@ -54,12 +54,18 @@ void *mi_reallocf(void *p, size_t newsize) {
   if (!q && newsize) free(p);
   return q;
 }
-void *mi_recalloc(void *p, size_t newcount, size_t size) {
+void *mi_recalloc_sized(void *p, size_t oldcount, size_t newcount, size_t size) {
   size_t n, old = p ? malloc_usable_size(p) : 0;
   if (mul_ovf(newcount, size, &n)) { errno = ENOMEM; return NULL; }
+  size_t requested;
+  if (!mul_ovf(oldcount, size, &requested) && requested < old) old = requested;
   void *q = realloc(p, n);
   if (q && n > old) memset((char *)q + old, 0, n - old);
   return q;
+}
+/* Keep the legacy ABI alongside the header's four-argument mi_recalloc macro. */
+void *(mi_recalloc)(void *p, size_t newcount, size_t size) {
+  return mi_recalloc_sized(p, SIZE_MAX, newcount, size);
 }
 size_t mi_usable_size(const void *p) { return p ? malloc_usable_size((void *)p) : 0; }
 size_t mi_good_size(size_t size) { return size; }

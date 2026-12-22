@@ -64,11 +64,11 @@ is_release_build() {
   case "${TOOLCHAIN_VERSION:-}" in *-dev*|*+*) return 1 ;; *) return 0 ;; esac
 }
 
-# xz_level — XZ_LEVEL, else 9 for release builds and 6 otherwise (much faster, slightly larger).
+# xz_level — XZ_LEVEL, else 9 for release builds and 1 otherwise (faster, larger archives).
 xz_level() {
   if [ -n "${XZ_LEVEL:-}" ]; then
     case "$XZ_LEVEL" in [0-9]) echo "$XZ_LEVEL" ;; *) die "XZ_LEVEL must be 0-9 (got $XZ_LEVEL)" ;; esac
-  elif is_release_build; then echo 9; else echo 6; fi
+  elif is_release_build; then echo 9; else echo 1; fi
 }
 
 sha256_of() {
