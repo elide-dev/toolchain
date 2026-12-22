@@ -15,6 +15,12 @@ int main(void) {
   if (!a) return 2;
   memset(a + 64, 2, 192);
   int ok = a[0] == 1 && a[255] == 2 && b[127] == 0 && mi_usable_size(a) >= 256;
+  a = mi_recalloc(a, 96, 160, 2);
+  if (!a) return 2;
+  ok = ok && a[191] == 2 && a[192] == 0 && a[319] == 0;
+  a = (mi_recalloc)(a, 192, 2);
+  if (!a) return 2;
+  ok = ok && a[191] == 2 && a[383] == 0;
   mi_free(a);
   mi_free(b);
   return ok ? 0 : 1;
