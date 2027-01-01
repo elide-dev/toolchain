@@ -16,6 +16,6 @@ bazel_dep(name = "rules_shell", version = "0.10.0")
 
 toolchain = use_extension("@elide_toolchain//:extensions.bzl", "toolchain")
 toolchain.bundle(version = "2026.12.2")
-use_repo(toolchain, "elide_toolchain_bundles")
+use_repo(toolchain, "elide_toolchain_bundles", "elide_toolchain_registrations")
 
-register_toolchains("@elide_toolchain_bundles//:all")
+register_toolchains("@elide_toolchain_registrations//:all")
