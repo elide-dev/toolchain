@@ -4,7 +4,7 @@
 
 load("//private:bundle.bzl", "TRIPLES", "bundle_sha256", "bundle_urls", "host_platform")
 load("//private:releases.bzl", "RELEASES")
-load("//private:repo.bzl", "elide_toolchain_bundle")
+load("//private:repo.bzl", "elide_toolchain_bundle", "elide_toolchain_registrations")
 
 _bundle = tag_class(
     doc = "Select the bundle version. `sha256` ({\"<os>-<arch>\": hash}) and `urls` (templates with " +
@@ -25,6 +25,10 @@ def _toolchain_impl(mctx):
         return None
     tag = tags[0]
     platform = host_platform(mctx.os.name, mctx.os.arch)
+    elide_toolchain_registrations(
+        name = "elide_toolchain_registrations",
+        triples = TRIPLES[platform],
+    )
     elide_toolchain_bundle(
         name = "elide_toolchain_bundles",
         version = tag.version,

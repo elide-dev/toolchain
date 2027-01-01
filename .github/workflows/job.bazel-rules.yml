@@ -57,6 +57,7 @@ jobs:
           BAZEL_VAR: BAZEL_SHA256_${{ matrix.bazel }}
         run: |
           export BAZELISK_VERIFY_SHA256="${!BAZEL_VAR}" BAZELISK_HOME="$RUNNER_TEMP/bazelisk"
+          bash lazy-registration.sh
           bazelisk --output_user_root="$RUNNER_TEMP/bazel" test //...
 
   darwin:
@@ -88,6 +89,7 @@ jobs:
         # A fresh output root per job: the persistent runner keeps no Bazel state between runs.
         run: |
           export BAZELISK_VERIFY_SHA256="$BAZEL_SHA256_DARWIN_ARM64" BAZELISK_HOME="$RUNNER_TEMP/bazelisk"
+          bash lazy-registration.sh
           bazelisk --output_user_root="$RUNNER_TEMP/bazel" test //...
       - name: Clean up
         if: always()

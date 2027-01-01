@@ -19,8 +19,8 @@ git_override(
 
 toolchain = use_extension("@elide_toolchain//:extensions.bzl", "toolchain")
 toolchain.bundle(version = "2026.12.2")
-use_repo(toolchain, "elide_toolchain_bundles")
-register_toolchains("@elide_toolchain_bundles//:all")
+use_repo(toolchain, "elide_toolchain_bundles", "elide_toolchain_registrations")
+register_toolchains("@elide_toolchain_registrations//:all")
 ```
 
 `archive_override` with a source archive of the same commit and its `integrity` works too.
@@ -37,6 +37,12 @@ choice wins; it may make only one).
   (`elide-toolchain-<version>-<os>-<arch>.tar.xz`); a template without `{asset}` gets
   `/{asset}` appended. The default is GitHub Releases, then the R2 mirror
   `https://static.elideusercontent.com/toolchain/{version}/{asset}`, the same order as the action.
+
+Registering via `@elide_toolchain_registrations` loads only platform constraints and
+implementation labels. Bazel fetches the archive when it needs the selected C/C++
+implementation or a direct bundle input. Some JVM builds also resolve a C++ toolchain.
+The older `register_toolchains("@elide_toolchain_bundles//:all")` remains supported
+and downloads the bundle during toolchain discovery.
 
 The download is checksum-verified before extraction. A checksum shows the bytes are the
 published ones; see [release verification](releases.md) to authenticate the publisher.
